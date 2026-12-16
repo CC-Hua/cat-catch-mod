@@ -237,12 +237,35 @@ function connectAndSendMQTT(data, config) {
     });
 }
 
-async function getClipboardText(data) {
-    try {
-        data.clipboard = await navigator.clipboard.readText();
-        if (data.clipboard.length > 100) {
-            data.clipboard = data.clipboard.slice(0, 100);
+function hasClipboardReadPermission() {
+    return new Promise(function (resolve) {
+        try {
+            if (typeof chrome === "undefined" || !chrome.permissions || !chrome.permissions.contains) {
+                resolve(false);
+                return;
+            }
+            chrome.permissions.contains({ permissions: ["clipboardRead"] }, function (granted) {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                    resolve(false);
+                    return;
+                }
+                resolve(!!granted);
+            });
+        } catch (error) {
+            resolve(false);
         }
+    });
+}
+
+async function getClipboardText(data) {
+    // 仅在用户启用“剪贴板”功能且已授权时才读取剪贴板；
+    // 未授权时 Firefox 每次 readText() 都会弹出“粘贴”按钮，拖慢所有操作。
+    data.clipboard = "";
+    try {
+        if (typeof G === "undefined" || !G.clipboard) { return data; }
+        if (!(await hasClipboardReadPermission())) { return data; }
+        const text = await navigator.clipboard.readText();
+        data.clipboard = String(text || "").slice(0, 100);
     } catch (error) {
         data.clipboard = "";
     }
