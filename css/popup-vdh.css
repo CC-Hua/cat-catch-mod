@@ -219,6 +219,12 @@ body.popupBody {
   background: linear-gradient(135deg, #3f3f46, #09090b);
   border: 1px solid var(--cc-border);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.thumb:hover {
+  border-color: var(--cc-primary);
 }
 
 .thumb .size,
@@ -522,43 +528,44 @@ body.popupBody {
 }
 
 .actionMenu {
-  position: fixed;
-  top: auto;
-  left: 8px;
-  right: 8px;
-  bottom: 8px;
-  z-index: 1000;
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  bottom: auto;
+  left: auto;
+  z-index: 1100;
+  width: 232px;
   min-width: 0;
-  max-height: calc(100vh - 16px);
+  max-height: 240px;
   overflow-y: auto;
-  padding: 4px;
+  padding: 3px;
   border: 1px solid var(--cc-border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--cc-card);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
 }
 
 .actionMenu.hide {
   display: none;
 }
 
-/* 5 个动作两列排，矮 popup 也不会把菜单撑满整屏 */
+/* 紧凑两列下拉菜单，避免铺满 popup 遮挡卡片列表 */
 .actionMenu:not(.hide) {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 2px 6px;
+  gap: 1px 4px;
 }
 
 .actionItem {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 6px;
-  border-radius: 6px;
+  gap: 4px;
+  padding: 3px 4px;
+  border-radius: 5px;
   cursor: pointer;
   color: var(--cc-text);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 11.5px;
+  line-height: 16px;
   white-space: nowrap;
 }
 
@@ -573,8 +580,8 @@ body.popupBody {
 }
 
 .actionItem .icon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   padding: 2px;
   opacity: 0.7;
   filter: grayscale(1);
@@ -582,8 +589,8 @@ body.popupBody {
 
 /* .actions img.icon.remove 的 opacity:0 会跟着移动进菜单，单独覆盖回来 */
 .actions .actionItem .icon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   padding: 2px;
 }
 
@@ -604,14 +611,14 @@ body.popupBody {
 }
 
 .actionItem .actionPin {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   padding: 0;
   border: none;
   background: transparent;
   color: #d4d4d8;
-  font-size: 12px;
-  line-height: 20px;
+  font-size: 10px;
+  line-height: 16px;
   cursor: pointer;
 }
 

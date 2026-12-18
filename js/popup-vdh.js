@@ -572,6 +572,11 @@
     $actions.children("img.icon").each(function () {
       const $icon = $(this);
       const key = $icon.attr("id") || $icon.attr("class").split(/\s+/)[1] || "action";
+      // 预览改为点击缩略图触发，不再占菜单项
+      if (key === "play") {
+        $icon.addClass("hide");
+        return;
+      }
       const label = ($icon.attr("title") || "").trim() || ACTION_LABELS[key] || key;
       const $item = $('<div class="actionItem"></div>').attr("data-action", key);
       $item.append($icon);
@@ -628,8 +633,10 @@
 
     function refresh() {
       const visible = items.filter(function (item) { return !item.$icon.hasClass("hide"); });
-      let key = localStorage.getItem("ccPrimaryAction") || "play";
+      let key = localStorage.getItem("ccPrimaryAction") || "";
+      if (!key || key === "play") { key = "download"; }
       let current = visible.find(function (item) { return item.key === key; });
+      if (!current) { current = visible.find(function (item) { return item.key === "download"; }); }
       if (!current) { current = visible[0]; }
       if (!current) {
         $primary.addClass("hide");
@@ -663,9 +670,10 @@
     function refreshWithKey() {
       originalRefresh();
       const visible = items.filter(function (item) { return !item.$icon.hasClass("hide"); });
-      let key = localStorage.getItem("ccPrimaryAction") || "play";
+      let key = localStorage.getItem("ccPrimaryAction") || "";
+      if (!key || key === "play") { key = "download"; }
       if (!visible.some(function (item) { return item.key === key; })) {
-        key = visible[0] ? visible[0].key : "";
+        key = visible.some(function (item) { return item.key === "download"; }) ? "download" : (visible[0] ? visible[0].key : "");
       }
       $primary.attr("data-action", key);
     }
@@ -698,7 +706,7 @@
     $primary.on("click", function (event) {
       event.preventDefault();
       event.stopPropagation();
-      const key = $(this).attr("data-action") || localStorage.getItem("ccPrimaryAction") || "play";
+      const key = $(this).attr("data-action") || localStorage.getItem("ccPrimaryAction") || "download";
       const item = items.find(function (entry) { return entry.key === key; });
       if (item) { item.run(); }
       closeAllActionMenus();
@@ -715,6 +723,7 @@
         data.html.addClass("biliSeg");
       }
       data.html.find(".host").text(pageHost(data));
+      data.html.find(".thumb").attr("title", (typeof i18n !== "undefined" && i18n.preview) || "预览");
       buildActionMenu(data);
       applyCover(data, currentTab);
       data.html.find(".remove").on("click", function (event) {
@@ -1015,7 +1024,7 @@
     event.preventDefault();
     event.stopPropagation();
     const $actions = $(this).closest(".actions");
-    const key = $(this).attr("data-action") || localStorage.getItem("ccPrimaryAction") || "play";
+    const key = $(this).attr("data-action") || localStorage.getItem("ccPrimaryAction") || "download";
     const $item = $actions.find(".actionItem").filter(function () {
       return $(this).attr("data-action") === key && !$(this).hasClass("hide");
     }).first();

@@ -276,16 +276,38 @@ function AddMedia(data, currentTab = true) {
   data.urlPanelShow = false;
   data.panelHeading = data.html.find(".panel-heading");
   data.panelHeading.click(function (event) {
-    data.urlPanelShow = !data.urlPanelShow;
+    const fromThumb = $(event.target).closest(".thumb").length > 0;
+    const isPlayControl = event.target.id == "play";
     const mediaInfo = data.html.find("#mediaInfo");
     const preview = data.html.find("#preview");
+    // 面板已展开时点击缩略图：切换预览播放/暂停
+    if (fromThumb && data.urlPanelShow) {
+      if (isPicture(data)) {
+        data.urlPanelShow = false;
+        data.urlPanel.hide();
+        return false;
+      }
+      if (preview.length && preview[0] && !preview.hasClass("hide")) {
+        try {
+          if (!preview[0].paused) {
+            preview.trigger("pause");
+          } else {
+            const played = preview[0].play();
+            if (played && played.catch) { played.catch(function () { /* ignore */ }); }
+          }
+        } catch (error) { /* ignore */ }
+        return false;
+      }
+    }
+    data.urlPanelShow = !data.urlPanelShow;
     if (!data.urlPanelShow) {
-      if (event.target.id == "play") {
+      if (isPlayControl && !fromThumb) {
         preview.show().trigger("play");
         return false;
       }
+      data._thumbAutoPlay = false;
       data.urlPanel.hide();
-      !preview[0].paused && preview.trigger("pause");
+      if (preview.length && preview[0] && !preview[0].paused) preview.trigger("pause");
       return false;
     }
     data.urlPanel.show();
@@ -380,6 +402,13 @@ function AddMedia(data, currentTab = true) {
       }
       preview.on("loadedmetadata", function () {
         preview.show();
+        if (data._thumbAutoPlay) {
+          data._thumbAutoPlay = false;
+          try {
+            const played = preview[0].play();
+            if (played && played.catch) { played.catch(function () { /* ignore */ }); }
+          } catch (error) { /* ignore */ }
+        }
         if (this.duration && this.duration != Infinity) {
           data.duration = this.duration;
           mediaInfo.append(`<br><b>${i18n.duration}:</b> ${secToTime(this.duration)}`);
@@ -401,8 +430,18 @@ function AddMedia(data, currentTab = true) {
           });
       });
     }
-    if (event.target.id == "play") {
+    if (isPlayControl && !fromThumb) {
       preview.show().trigger("play");
+    } else if (fromThumb && data.isPlay && !isPicture(data) && !(isM3U8(data) && isPrivateHlsSite(data))) {
+      // 点击视频缩略图直接预览并播放
+      preview.show();
+      data._thumbAutoPlay = true;
+      try {
+        const played = preview[0].play();
+        if (played && played.then) {
+          played.then(function () { data._thumbAutoPlay = false; }).catch(function () { /* ignore */ });
+        }
+      } catch (error) { /* ignore */ }
     }
     return false;
   });
