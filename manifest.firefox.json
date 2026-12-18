@@ -11,6 +11,7 @@
    },
    "background": {
       "scripts": [
+         "js/msg-guard.js",
          "js/polyfill.js",
          "js/function.js",
          "js/templates.js",
@@ -49,6 +50,7 @@
       {
          "all_frames": true,
          "js": [
+            "js/msg-guard.js",
             "js/content-script.js"
          ],
          "matches": [
@@ -60,7 +62,7 @@
    ],
    "default_locale": "en",
    "description": "__MSG_description__",
-   "homepage_url": "https://github.com/xifangczy/cat-catch",
+   "homepage_url": "https://github.com/CC-Hua/cat-catch-mod",
    "host_permissions": [
       "*://*/*",
       "<all_urls>"
@@ -92,17 +94,17 @@
       "scripting",
       "contextMenus"
    ],
-   "version": "2.7.4.3",
+   "version": "2.7.4.4",
    "browser_specific_settings": {
       "gecko": {
          "id": "cat-catch-mod@cchua.local",
          "strict_min_version": "142.0",
-         "update_url": "https://raw.githubusercontent.com/CC-Hua/cat-catch-mod/main/updates.json",
          "data_collection_permissions": {
             "required": [
                "none"
             ]
-         }
+         },
+         "update_url": "https://raw.githubusercontent.com/CC-Hua/cat-catch-mod/main/updates.json"
       }
    }
 }

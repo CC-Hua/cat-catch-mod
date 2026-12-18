@@ -699,8 +699,7 @@ body.popupBody {
 }
 
 /* 展开的详情区 */
-.panel .url,
-.panel .confirm {
+.panel .url {
   padding: 10px 12px 12px;
   background: var(--cc-card-2);
   border-top: 1px solid var(--cc-border);
@@ -708,6 +707,21 @@ body.popupBody {
   line-height: 1.6;
   color: var(--cc-text);
   word-break: break-all;
+}
+
+/* 调用/下载确认块：插在列表最上方、走正常文档流，popup 随之变高，命令行不会被窗口裁掉 */
+.confirmBar {
+  display: block;
+  margin: 10px;
+  padding: 10px;
+  background: var(--cc-card);
+  border: 1px solid var(--cc-border);
+  border-radius: 10px;
+  box-shadow: var(--cc-shadow);
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--cc-text);
 }
 
 .panel .url a {
@@ -829,9 +843,53 @@ body.popupBody {
   border-radius: 8px;
 }
 
-.panel .confirm textarea {
+.confirmBar textarea {
+  display: block;
+  width: 100%;
+  /* 高度由脚本按内容实测后写入，这里只给初值，超出部分不产生内部滚动条 */
+  height: auto;
+  min-height: 44px;
+  box-sizing: border-box;
   border-radius: 8px;
   padding: 8px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-card-2);
+  color: var(--cc-text);
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow: hidden;
+  resize: none;
+}
+
+.confirmBar .confirmBtns {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.confirmBar #confirm,
+.confirmBar #close {
+  height: 26px;
+  margin: 0;
+  padding: 0 14px;
+  border: none;
+  border-radius: 13px;
+  font-size: 12px;
+  line-height: 26px;
+  cursor: pointer;
+}
+
+.confirmBar #confirm {
+  background: var(--cc-primary);
+  color: #fff;
+}
+
+.confirmBar #close {
   border: 1px solid var(--cc-border);
   background: var(--cc-card);
   color: var(--cc-text);
@@ -1091,18 +1149,28 @@ body.popupBody {
   color: var(--cc-text);
 }
 
+/* 功能入口：6 个按钮压成一行，等宽均分，超长文字省略 */
 #otherOptions .otherFeat {
-  flex-wrap: wrap;
-  gap: 6px;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 #otherOptions .otherFeat .button2 {
+  flex: 1 1 0;
   width: auto;
+  min-width: 0;
   margin: 0;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 14px;
-  font-size: 12px;
+  height: 26px;
+  padding: 0 2px;
+  border-radius: 13px;
+  font-size: 11px;
+  line-height: 26px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #PlayControl {

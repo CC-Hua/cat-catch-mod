@@ -3,6 +3,8 @@
  * firefox 使用v2 background.scripts 加载模式
  * firefox 在 manifest 文件中已经加载以下脚本，如果已经加载 G 变量存在，不再加载。
  */
+/* 消息通道降噪：必须早于任何 sendMessage 调用执行（firefox 由 manifest 单独加载） */
+try { importScripts("/js/msg-guard.js"); } catch (e) { /* firefox background page 无 importScripts */ }
 if (typeof G === 'undefined') {
     importScripts("/js/polyfill.js", "/js/function.js", "/js/templates.js", "/js/init.js");
 }

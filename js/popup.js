@@ -39,6 +39,36 @@ const downData = [];
 const favicon = new Map();
 // 当前页面DOM
 let pageDOM = undefined;
+/**
+ * 调用/下载确认框：文本框高度贴合全部内容，不出现内部滚动条
+ */
+function fitConfirmTextarea(confirm) {
+  const ta = confirm.find("textarea")[0];
+  if (!ta) { return; }
+  ta.style.height = "0px";
+  // +2 吸收行高取整误差，避免最后一行被压掉半截
+  ta.style.height = (ta.scrollHeight + 2) + "px";
+}
+/**
+ * 插入确认框后把窗口滚动到确认框位置：避开顶部粘性栏与底部工具栏
+ */
+function revealConfirmBar(confirm) {
+  const bar = confirm && confirm[0];
+  if (!bar) { return; }
+  const topBar = document.querySelector(".cc-top");
+  const downBar = document.getElementById("down");
+  const topLimit = (topBar ? topBar.getBoundingClientRect().height : 0) + 6;
+  const bottomLimit = window.innerHeight - ((downBar ? downBar.getBoundingClientRect().height : 0) + 8);
+  const rect = bar.getBoundingClientRect();
+  let delta = 0;
+  if (rect.top < topLimit) {
+    delta = rect.top - topLimit;
+  } else if (rect.bottom > bottomLimit) {
+    // 整块放得下就贴底对齐，放不下（内容很长）则对齐顶部，保证从第一行开始读
+    delta = rect.height + topLimit <= bottomLimit ? rect.bottom - bottomLimit : rect.top - topLimit;
+  }
+  if (Math.abs(delta) > 1) { window.scrollBy(0, delta); }
+}
 // HeartBeat
 chrome.runtime.sendMessage(chrome.runtime.id, { Message: "HeartBeat" });
 // 清理冗余数据
@@ -495,16 +525,18 @@ function AddMedia(data, currentTab = true) {
         }
         // 下载前确认参数
         if (G.m3u8dlConfirm) {
-          data.html.find('.confirm').remove();
-          const confirm = $(`<div class="confirm">
+          $('.confirmBar').remove();
+          const confirm = $(`<div class="confirmBar">
                         <textarea type="text" class="width100" rows="10">${m3u8dlArg}</textarea>
-                        <button class="button2" id="confirm">${i18n.confirm}</button>
-                        <button class="button2" id="close">${i18n.close}</button>
+                        <div class="confirmBtns">
+                          <button class="button2" id="confirm">${i18n.confirm}</button>
+                          <button class="button2" id="close">${i18n.close}</button>
+                        </div>
                     </div>`);
           confirm.find("#confirm").click(function () {
             const textarea = confirm.find("textarea").val();
             const url = 'm3u8dl:' + (G.m3u8dl == 1 ? Base64.encode(textarea) : textarea);
-            confirm.remove();
+            $('.confirmBar').remove();
             if (G.isFirefox) {
               window.location.href = url;
               return false;
@@ -513,9 +545,13 @@ function AddMedia(data, currentTab = true) {
             return false;
           });
           confirm.find("#close").click(function () {
-            confirm.remove();
+            $('.confirmBar').remove();
           });
-          data.html.append(confirm);
+          // 插到当前卡片下方：确认框走正常文档流，popup 随之变高，内容不会被窗口裁掉
+          data.html.after(confirm);
+          fitConfirmTextarea(confirm);
+          revealConfirmBar(confirm);
+          requestAnimationFrame(function () { revealConfirmBar(confirm); });
           return false;
         }
         if (G.isFirefox) {
@@ -546,15 +582,17 @@ function AddMedia(data, currentTab = true) {
 
     // 下载前确认参数
     if (G.invokeConfirm) {
-      data.html.find('.confirm').remove();
-      const confirm = $(`<div class="confirm">
+      $('.confirmBar').remove();
+      const confirm = $(`<div class="confirmBar">
                         <textarea type="text" class="width100" rows="10">${url}</textarea>
-                        <button class="button2" id="confirm">${i18n.confirm}</button>
-                        <button class="button2" id="close">${i18n.close}</button>
+                        <div class="confirmBtns">
+                          <button class="button2" id="confirm">${i18n.confirm}</button>
+                          <button class="button2" id="close">${i18n.close}</button>
+                        </div>
                     </div>`);
       confirm.find("#confirm").click(function () {
         const url = confirm.find("textarea").val();
-        confirm.remove();
+        $('.confirmBar').remove();
         if (G.isFirefox) {
           window.location.href = url;
           return false;
@@ -563,9 +601,12 @@ function AddMedia(data, currentTab = true) {
         return false;
       });
       confirm.find("#close").click(function () {
-        confirm.remove();
+        $('.confirmBar').remove();
       });
-      data.html.append(confirm);
+      data.html.after(confirm);
+      fitConfirmTextarea(confirm);
+      revealConfirmBar(confirm);
+      requestAnimationFrame(function () { revealConfirmBar(confirm); });
       return false;
     }
 

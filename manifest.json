@@ -43,6 +43,7 @@
       {
          "all_frames": true,
          "js": [
+            "js/msg-guard.js",
             "js/content-script.js"
          ],
          "matches": [
@@ -54,7 +55,7 @@
    ],
    "default_locale": "en",
    "description": "__MSG_description__",
-   "homepage_url": "https://github.com/xifangczy/cat-catch",
+   "homepage_url": "https://github.com/CC-Hua/cat-catch-mod",
    "host_permissions": [
       "*://*/*",
       "<all_urls>"
@@ -91,7 +92,7 @@
    "side_panel": {
       "default_path": "popup.html"
    },
-   "version": "2.7.4.3",
-   "version_name": "2.7.4-03",
+   "version": "2.7.4.4",
+   "version_name": "2.7.4-04",
    "update_url": "https://raw.githubusercontent.com/CC-Hua/cat-catch-mod/main/updates.xml"
 }

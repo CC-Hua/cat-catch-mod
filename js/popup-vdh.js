@@ -580,6 +580,8 @@
       const label = ($icon.attr("title") || "").trim() || ACTION_LABELS[key] || key;
       const $item = $('<div class="actionItem"></div>').attr("data-action", key);
       $item.append($icon);
+      // 菜单项已有文字标签，去掉图标自带的 title，避免点击后弹出位置偏移的原生提示气泡
+      $icon.removeAttr("title");
       $('<span class="actionLabel"></span>').text(label).appendTo($item);
       const $pin = $('<button type="button" class="actionPin" title="设为首选功能">★</button>');
       $item.append($pin);
@@ -642,7 +644,8 @@
         $primary.addClass("hide");
       } else {
         $primary.removeClass("hide")
-          .attr("title", current.label)
+          .removeAttr("title")
+          .attr("aria-label", current.label)
           .html($('<img alt="">').attr("src", current.$icon.attr("src")));
         key = current.key;
       }
