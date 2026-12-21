@@ -40,14 +40,32 @@ const favicon = new Map();
 // 当前页面DOM
 let pageDOM = undefined;
 /**
- * 调用/下载确认框：文本框高度贴合全部内容，不出现内部滚动条
+ * 调用/下载确认框：文本框高度随内容自适应，超过上限后改为内部滚动
+ * 用户手动增删文本时也要重新测量，避免新增内容被固定高度裁掉
  */
 function fitConfirmTextarea(confirm) {
   const ta = confirm.find("textarea")[0];
   if (!ta) { return; }
+  if (!ta._ccFitBound) {
+    ta._ccFitBound = true;
+    ta.addEventListener("input", function () { fitConfirmTextarea(confirm); });
+  }
+  const prevScrollTop = ta.scrollTop;
+  const atBottom = prevScrollTop + ta.clientHeight >= ta.scrollHeight - 4;
+  const caretAtEnd = ta.selectionStart >= ta.value.length - 1 && ta.selectionEnd >= ta.value.length - 1;
+  const maxHeight = parseFloat(window.getComputedStyle(ta).maxHeight) || 240;
   ta.style.height = "0px";
   // +2 吸收行高取整误差，避免最后一行被压掉半截
-  ta.style.height = (ta.scrollHeight + 2) + "px";
+  const needed = ta.scrollHeight + 2;
+  ta.style.height = Math.min(needed, maxHeight) + "px";
+  const scrollable = needed > maxHeight + 1;
+  ta.style.overflowY = scrollable ? "auto" : "hidden";
+  if (scrollable) {
+    // 正在末尾编辑时保持光标所在底部可见，否则保留原滚动位置
+    ta.scrollTop = (atBottom || caretAtEnd) ? ta.scrollHeight : prevScrollTop;
+  } else {
+    ta.scrollTop = 0;
+  }
 }
 /**
  * 插入确认框后把窗口滚动到确认框位置：避开顶部粘性栏与底部工具栏

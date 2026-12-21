@@ -126,8 +126,7 @@
       api.executeScript({
         target: { tabId: G.tabId, allFrames: true },
         func: async function () {
-          // 优先取页面封面（CCTV 的 commentimg2 / 播放器附近的大图），
-          // 这样卡片缩略图与播放页刚打开时的初始画面一致。
+          // 优先截取视频当前画面；页面封面只在没有可用视频帧时兜底。
           const pageCover = function () {
             try {
               const html = document.documentElement ? document.documentElement.innerHTML : "";
@@ -158,18 +157,26 @@
               return "";
             }
           };
-          const cover = pageCover();
-          if (cover) { return { dataUrl: cover, area: 1e9, isPageCover: true }; }
+          const fallbackCover = function () {
+            const cover = pageCover();
+            return cover ? { dataUrl: cover, area: 1e9, isPageCover: true } : null;
+          };
           const videos = Array.prototype.slice.call(document.querySelectorAll("video"));
           const ready = videos.filter(function (item) {
-            return item.videoWidth > 0 && item.readyState >= 2;
+            return item.videoWidth > 0 && item.videoHeight > 0 && item.readyState >= 2;
           }).sort(function (a, b) {
             return b.videoWidth * b.videoHeight - a.videoWidth * a.videoHeight;
           });
           // 页面可能有广告/背景小视频，取面积最大的那个作为主播放器
-          const video = ready[0] || videos[0];
-          if (!video) { return null; }
-          if (!video.videoWidth) { return video.poster ? { poster: video.poster } : null; }
+          const video = ready[0];
+          if (!video) {
+            const anyVideo = videos[0];
+            if (anyVideo) {
+              const cover = pageCover();
+              return { poster: anyVideo.poster || cover || "" };
+            }
+            return fallbackCover();
+          }
           const draw = function () {
             const width = 320;
             const height = Math.max(1, Math.round(video.videoHeight * width / video.videoWidth));
@@ -180,32 +187,11 @@
             return canvas.toDataURL("image/jpeg", 0.72);
           };
           try {
-            // 缩略图取视频第一帧，和播放页刚打开时的画面一致
-            if (video.paused && isFinite(video.duration) && video.duration > 0 && video.currentTime > 0.3) {
-              const originalTime = video.currentTime;
-              const wasPaused = video.paused;
-              await new Promise(function (resolve) {
-                let done = false;
-                const finish = function () {
-                  if (done) { return; }
-                  done = true;
-                  video.removeEventListener("seeked", finish);
-                  resolve();
-                };
-                video.addEventListener("seeked", finish, { once: true });
-                try { video.currentTime = 0; } catch (error) { finish(); }
-                setTimeout(finish, 500);
-              });
-              const dataUrl = draw();
-              try {
-                video.currentTime = originalTime;
-                if (!wasPaused) { video.play().catch(function () { /* ignore */ }); }
-              } catch (error) { /* ignore */ }
-              return { dataUrl: dataUrl, area: video.videoWidth * video.videoHeight };
-            }
+            // 直接截取视频当前画面，不再 seek 到 0 取初始帧
             return { dataUrl: draw(), area: video.videoWidth * video.videoHeight };
           } catch (error) {
-            return { poster: video.poster || "" };
+            if (video.poster) { return { poster: video.poster }; }
+            return fallbackCover();
           }
         }
       }, function (results) {
@@ -303,24 +289,27 @@
       setCover(data, data.url);
       return;
     }
-    // 有页面封面（CCTV 的 commentimg2 / 视频 poster）时优先用它，
-    // 这样缩略图和播放页刚打开时的初始画面一致；没有封面才抓视频帧。
-    const coverUrl = resolveCover(data);
-    if (coverUrl && !isWeakCover(coverUrl)) {
-      setCover(data, coverUrl);
+    // 链接解析结果自带封面（如抖音分享页封面）时直接使用
+    const customCover = data.cover || data._cover;
+    if (customCover) {
+      setCover(data, customCover);
       return;
     }
+    // 缩略图优先截取视频当前画面；页面封面只作占位/兜底。
+    const coverUrl = resolveCover(data);
+    const hasCover = coverUrl && !isWeakCover(coverUrl);
     if (isM3U8(data) || isMedia(data)) {
       const key = thumbKey(data);
       if (thumbCache.has(key)) {
         setCover(data, thumbCache.get(key));
         return;
       }
+      if (hasCover) { setCover(data, coverUrl); }
       requestThumb(key, data);
+      if (hasCover) { return; }
     }
-    const url = resolveCover(data);
-    if (url && !isWeakCover(url)) {
-      setCover(data, url);
+    if (hasCover) {
+      setCover(data, coverUrl);
       return;
     }
     // 页面 DOM 可能晚于列表加载，最多重试 3 次

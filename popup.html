@@ -38,6 +38,19 @@
         <span data-i18n-outer="possibleKey"></span>
       </div>
     </div>
+    <button id="linkParserBtn" class="cc-link-btn" type="button" title="链接解析：粘贴分享文本，提取视频/音频">链接解析</button>
+  </div>
+  <div id="linkParserPanel" class="link-parser hide">
+    <div class="lp-head">
+      <b>链接解析</b>
+      <button id="linkParserClose" class="lp-close" type="button" title="收起">×</button>
+    </div>
+    <textarea id="linkParserInput" rows="3" placeholder="粘贴分享文本或链接，例如抖音分享口令、视频/音频直链…"></textarea>
+    <div class="lp-actions">
+      <span id="linkParserStatus">支持抖音分享链接、直链媒体和网页视频/音频</span>
+      <button id="linkParserPaste" class="button2" type="button">粘贴</button>
+      <button id="linkParserGo" class="button2 lp-primary" type="button">解析</button>
+    </div>
   </div>
   <div id="Tips" data-i18n="loadingData">
   </div>
@@ -159,6 +172,7 @@
   <script src="lib/jquery.qrcode.min.js"></script>
   <script src="lib/hls.min.js"></script>
   <script src="js/i18n.js"></script>
+  <script src="js/link-parser.js"></script>
 </body>
 
 </html>

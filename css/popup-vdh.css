@@ -846,9 +846,10 @@ body.popupBody {
 .confirmBar textarea {
   display: block;
   width: 100%;
-  /* 高度由脚本按内容实测后写入，这里只给初值，超出部分不产生内部滚动条 */
+  /* 高度由脚本按内容实测后写入，超出上限后启用内部滚动 */
   height: auto;
   min-height: 44px;
+  max-height: 240px;
   box-sizing: border-box;
   border-radius: 8px;
   padding: 8px;
@@ -861,7 +862,8 @@ body.popupBody {
   text-align: left;
   white-space: pre-wrap;
   word-break: break-all;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: hidden;
   resize: none;
 }
 
@@ -1218,5 +1220,153 @@ body.popupBody {
 
 /* B 站 DASH 分片：合成单文件前先隐藏，避免 5 张不可播放卡片闪现 */
 .panel.biliSeg { display: none !important; }
+
+/* ---------- 链接解析 ---------- */
+.cc-link-btn {
+  flex: 0 0 auto;
+  height: 29px;
+  padding: 0 9px;
+  border: 1px solid var(--cc-border);
+  border-radius: 8px;
+  background: var(--cc-card);
+  color: var(--cc-text);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 27px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--cc-shadow);
+}
+
+.cc-link-btn:hover {
+  border-color: var(--cc-primary);
+  color: var(--cc-primary);
+}
+
+.cc-link-btn.Active {
+  background: var(--cc-primary);
+  border-color: var(--cc-primary);
+  color: #fff;
+}
+
+.link-parser {
+  margin: 4px 10px 2px;
+  padding: 9px 10px;
+  border: 1px solid var(--cc-border);
+  border-radius: 10px;
+  background: var(--cc-card);
+  box-shadow: var(--cc-shadow);
+}
+
+.link-parser.hide {
+  display: none;
+}
+
+.lp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--cc-text);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.lp-head b {
+  font-size: 12.5px;
+}
+
+.lp-close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cc-muted);
+  font-size: 17px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.lp-close:hover {
+  background: var(--cc-danger-bg);
+  color: var(--cc-danger);
+}
+
+.link-parser textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 60px;
+  max-height: 160px;
+  padding: 7px 8px;
+  border: 1px solid var(--cc-border);
+  border-radius: 7px;
+  background: var(--cc-card-2);
+  color: var(--cc-text);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+  outline: none;
+}
+
+.link-parser textarea:focus {
+  border-color: var(--cc-primary);
+}
+
+.link-parser textarea::placeholder {
+  color: var(--cc-muted);
+}
+
+.lp-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+#linkParserStatus {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--cc-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+#linkParserStatus.err {
+  color: var(--cc-danger);
+}
+
+.lp-actions button {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.lp-actions .lp-primary {
+  border-color: var(--cc-primary);
+  background: var(--cc-primary);
+  color: #fff;
+}
+
+.lp-actions .lp-primary:hover {
+  background: var(--cc-primary-hover);
+}
+
+.lp-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+body.lp-open #Tips {
+  display: none !important;
+}
 
 

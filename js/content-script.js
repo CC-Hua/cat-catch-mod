@@ -138,8 +138,7 @@
         }
         // 抓取页面视频真实画面，作为 popup 缩略图
         if (Message.Message == "captureThumb") {
-            // 优先返回播放页初始封面（CCTV 的 commentimg2 等），
-            // 只有页面没有可用封面时才抓视频帧。
+            // 优先截取视频当前画面；页面封面只在没有可用视频帧时兜底
             const findPageCover = function () {
                 try {
                     const html = document.documentElement ? document.documentElement.innerHTML : "";
@@ -170,19 +169,22 @@
                     return "";
                 }
             };
-            const pageCover = findPageCover();
-            if (pageCover) {
-                sendResponse({ ok: true, dataUrl: pageCover });
-                return true;
-            }
             const videos = collectVideos();
             const video = videos.filter(function (v) {
                 return v.videoWidth > 0 && v.videoHeight > 0 && v.readyState >= 2;
             }).sort(function (a, b) {
                 return b.videoWidth * b.videoHeight - a.videoWidth * a.videoHeight;
-            })[0] || videos[0];
-            if (!video || !video.videoWidth) {
-                sendResponse({ ok: false, poster: video ? video.poster : "" });
+            })[0];
+            if (!video) {
+                const pageCover = findPageCover();
+                const anyVideo = videos[0];
+                if (anyVideo) {
+                    sendResponse({ ok: false, poster: anyVideo.poster || pageCover || "" });
+                } else if (pageCover) {
+                    sendResponse({ ok: true, dataUrl: pageCover });
+                } else {
+                    sendResponse({ ok: false });
+                }
                 return true;
             }
             try {
@@ -191,11 +193,17 @@
                 const canvas = document.createElement("canvas");
                 canvas.width = width;
                 canvas.height = height;
+                // 直接截取视频当前画面，不再优先返回初始封面
                 canvas.getContext("2d").drawImage(video, 0, 0, width, height);
                 sendResponse({ ok: true, dataUrl: canvas.toDataURL("image/jpeg", 0.72) });
             } catch (error) {
-                // 画布被跨域视频污染
-                sendResponse({ ok: false, poster: video.poster || "" });
+                // 画布被跨域视频污染，退回页面封面 / poster
+                const pageCover = findPageCover();
+                if (pageCover) {
+                    sendResponse({ ok: true, dataUrl: pageCover });
+                } else {
+                    sendResponse({ ok: false, poster: video.poster || "" });
+                }
             }
             return true;
         }
