@@ -40,16 +40,36 @@ const favicon = new Map();
 // 当前页面DOM
 let pageDOM = undefined;
 /**
- * 调用/下载确认框：文本框高度随内容自适应，超过上限后改为内部滚动
- * 用户手动增删文本时也要重新测量，避免新增内容被固定高度裁掉
+ * 确认框文本解析：以引号（"..." 或 “...”）为分割点，
+ * 每个引号内的内容作为单独一栏显示；原文完整保存在 .confirmRaw 中用于执行。
  */
-function fitConfirmTextarea(confirm) {
-  const ta = confirm.find("textarea")[0];
-  if (!ta) { return; }
-  if (!ta._ccFitBound) {
-    ta._ccFitBound = true;
-    ta.addEventListener("input", function () { fitConfirmTextarea(confirm); });
+function parseConfirmText(rawText) {
+  const text = String(rawText ?? "");
+  const parts = [];
+  const re = /"([^"]*)"|“([^”]*)”/g;
+  let lastIndex = 0;
+  let hasQuotes = false;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    hasQuotes = true;
+    if (match.index > lastIndex) {
+      parts.push({ type: "text", text: text.slice(lastIndex, match.index) });
+    }
+    if (match[1] !== undefined) {
+      parts.push({ type: "quote", open: '"', close: '"', text: match[1] });
+    } else {
+      parts.push({ type: "quote", open: "“", close: "”", text: match[2] });
+    }
+    lastIndex = re.lastIndex;
   }
+  if (lastIndex < text.length) {
+    parts.push({ type: "text", text: text.slice(lastIndex) });
+  }
+  return { parts: parts, hasQuotes: hasQuotes };
+}
+
+function fitSingleConfirmTextarea(ta) {
+  if (!ta || ta.hidden) { return; }
   const prevScrollTop = ta.scrollTop;
   const atBottom = prevScrollTop + ta.clientHeight >= ta.scrollHeight - 4;
   const caretAtEnd = ta.selectionStart >= ta.value.length - 1 && ta.selectionEnd >= ta.value.length - 1;
@@ -66,6 +86,156 @@ function fitConfirmTextarea(confirm) {
   } else {
     ta.scrollTop = 0;
   }
+}
+
+function syncConfirmRawFromRows(bar) {
+  if (!bar || !bar._ccParts) { return; }
+  let quoteIndex = 0;
+  const raw = bar._ccParts.map(function (part) {
+    if (part.type === "text") { return part.text; }
+    const rec = bar._ccQuoteMap[quoteIndex++];
+    const value = rec && rec.input ? rec.input.value : part.text;
+    return (rec ? rec.open : part.open) + value + (rec ? rec.close : part.close);
+  }).join("");
+  const rawTa = bar.querySelector(".confirmRaw");
+  if (rawTa) { rawTa.value = raw; }
+}
+
+function renderConfirmStructured(confirm, rawText) {
+  const bar = confirm[0] || confirm;
+  if (!bar) { return; }
+  const args = bar.querySelector(".confirmArgs");
+  const rawTa = bar.querySelector(".confirmRaw");
+  const toggle = bar.querySelector(".confirmRawToggle");
+  if (!args || !rawTa || !toggle) { return; }
+  const parsed = parseConfirmText(rawText);
+  bar._ccParts = parsed.parts;
+  bar._ccQuoteMap = [];
+  rawTa.value = String(rawText ?? "");
+  args.textContent = "";
+
+  if (!parsed.hasQuotes) {
+    bar.classList.add("confirmNoQuote");
+    args.hidden = true;
+    toggle.hidden = true;
+    rawTa.hidden = false;
+    fitConfirmTextarea(confirm);
+    return;
+  }
+
+  bar.classList.remove("confirmNoQuote");
+  args.hidden = false;
+  toggle.hidden = false;
+  toggle.textContent = "编辑完整文本";
+  rawTa.hidden = true;
+
+  const fragment = document.createDocumentFragment();
+  parsed.parts.forEach(function (part) {
+    if (part.type === "text") {
+      if (!part.text.trim()) { return; }
+      const div = document.createElement("div");
+      div.className = "confirmArgText";
+      div.textContent = part.text;
+      fragment.appendChild(div);
+      return;
+    }
+    const row = document.createElement("div");
+    row.className = "confirmArgRow";
+    const input = document.createElement("textarea");
+    input.className = "confirmArgInput";
+    input.rows = 1;
+    input.spellcheck = false;
+    input.value = part.text;
+    input.setAttribute("aria-label", "参数内容");
+    input.addEventListener("input", function () {
+      syncConfirmRawFromRows(bar);
+      fitConfirmTextarea(confirm);
+    });
+    row.appendChild(input);
+    fragment.appendChild(row);
+    bar._ccQuoteMap.push({ open: part.open, close: part.close, input: input });
+  });
+  args.appendChild(fragment);
+  syncConfirmRawFromRows(bar);
+  fitConfirmTextarea(confirm);
+}
+
+/**
+ * 调用/下载确认框：文本框高度随内容自适应，超过上限后改为内部滚动
+ * 有引号时按引号分段，每段内容单独一栏显示；完整文本仍可展开编辑
+ */
+function fitConfirmTextarea(confirm) {
+  const bar = confirm[0] || confirm;
+  if (!bar) { return; }
+  const args = bar.querySelector(".confirmArgs");
+  const rawTa = bar.querySelector(".confirmRaw");
+  if (!rawTa) { return; }
+  if (!rawTa._ccFitBound) {
+    rawTa._ccFitBound = true;
+    rawTa.addEventListener("input", function () { fitConfirmTextarea(confirm); });
+  }
+  if (bar.classList.contains("confirmNoQuote") || !rawTa.hidden) {
+    fitSingleConfirmTextarea(rawTa);
+    return;
+  }
+  if (!args || args.hidden) { return; }
+  if (!args._ccFitBound) {
+    args._ccFitBound = true;
+    args.addEventListener("scroll", function () { /* keep scroll position */ });
+  }
+  bar.querySelectorAll(".confirmArgInput").forEach(function (input) {
+    fitSingleConfirmTextarea(input);
+  });
+  const prevScrollTop = args.scrollTop;
+  const maxHeight = 240;
+  args.style.height = "0px";
+  const needed = args.scrollHeight + 2;
+  args.style.height = Math.min(needed, maxHeight) + "px";
+  const scrollable = needed > maxHeight + 1;
+  args.style.overflowY = scrollable ? "auto" : "hidden";
+  if (scrollable) {
+    args.scrollTop = prevScrollTop;
+  } else {
+    args.scrollTop = 0;
+  }
+}
+
+function createConfirmBar(rawText) {
+  const confirm = $(`<div class="confirmBar">
+                    <div class="confirmArgs"></div>
+                    <button type="button" class="confirmRawToggle" hidden>编辑完整文本</button>
+                    <textarea class="width100 confirmRaw" rows="4" spellcheck="false" hidden></textarea>
+                    <div class="confirmBtns">
+                      <button class="button2" id="confirm">${i18n.confirm}</button>
+                      <button class="button2" id="close">${i18n.close}</button>
+                    </div>
+                </div>`);
+  const bar = confirm[0];
+  const rawTa = confirm.find(".confirmRaw")[0];
+  const toggle = confirm.find(".confirmRawToggle")[0];
+  toggle.addEventListener("click", function () {
+    if (rawTa.hidden) {
+      syncConfirmRawFromRows(bar);
+      rawTa.hidden = false;
+      const args = bar.querySelector(".confirmArgs");
+      if (args) { args.hidden = true; }
+      toggle.textContent = "收起完整文本";
+      fitConfirmTextarea(confirm);
+      rawTa.focus();
+    } else {
+      rawTa.hidden = true;
+      toggle.textContent = "编辑完整文本";
+      renderConfirmStructured(confirm, rawTa.value);
+    }
+  });
+  renderConfirmStructured(confirm, rawText);
+  return confirm;
+}
+
+function getConfirmText(confirm) {
+  const rawTa = confirm.find(".confirmRaw");
+  if (rawTa.length) { return rawTa.val(); }
+  return confirm.find("textarea").val();
 }
 /**
  * 插入确认框后把窗口滚动到确认框位置：避开顶部粘性栏与底部工具栏
@@ -544,15 +714,9 @@ function AddMedia(data, currentTab = true) {
         // 下载前确认参数
         if (G.m3u8dlConfirm) {
           $('.confirmBar').remove();
-          const confirm = $(`<div class="confirmBar">
-                        <textarea type="text" class="width100" rows="10">${m3u8dlArg}</textarea>
-                        <div class="confirmBtns">
-                          <button class="button2" id="confirm">${i18n.confirm}</button>
-                          <button class="button2" id="close">${i18n.close}</button>
-                        </div>
-                    </div>`);
+          const confirm = createConfirmBar(m3u8dlArg);
           confirm.find("#confirm").click(function () {
-            const textarea = confirm.find("textarea").val();
+            const textarea = getConfirmText(confirm);
             const url = 'm3u8dl:' + (G.m3u8dl == 1 ? Base64.encode(textarea) : textarea);
             $('.confirmBar').remove();
             if (G.isFirefox) {
@@ -601,15 +765,9 @@ function AddMedia(data, currentTab = true) {
     // 下载前确认参数
     if (G.invokeConfirm) {
       $('.confirmBar').remove();
-      const confirm = $(`<div class="confirmBar">
-                        <textarea type="text" class="width100" rows="10">${url}</textarea>
-                        <div class="confirmBtns">
-                          <button class="button2" id="confirm">${i18n.confirm}</button>
-                          <button class="button2" id="close">${i18n.close}</button>
-                        </div>
-                    </div>`);
+      const confirm = createConfirmBar(url);
       confirm.find("#confirm").click(function () {
-        const url = confirm.find("textarea").val();
+        const url = getConfirmText(confirm);
         $('.confirmBar').remove();
         if (G.isFirefox) {
           window.location.href = url;

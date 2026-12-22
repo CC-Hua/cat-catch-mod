@@ -2,7 +2,7 @@
 
 基于 [xifangczy/cat-catch](https://github.com/xifangczy/cat-catch) **2.7.4** 修改的非官方自用版，按 GPL-3.0 发布。原项目版权归原作者所有；本仓库只包含改版源码和更新配置。
 
-- 当前版本：`2.7.4.5`（展示名 `2.7.4-05`）
+- 当前版本：`2.7.4.6`（展示名 `2.7.4-06`）
 - 扩展名称：猫抓自用版
 - 许可证：GPL-3.0，见 [LICENSE](LICENSE)
 
@@ -18,9 +18,16 @@
 - Firefox 下仅在启用剪贴板功能并授权后才读取剪贴板，避免每次点击功能键弹出“粘贴”按钮。
 - 预览改为点击卡片左侧缩略图触发；操作菜单改为紧凑下拉菜单，不再遮挡整个卡片列表。
 - 新增“链接解析”：支持粘贴抖音分享文本、视频 / 音频直链或普通网页链接，解析后生成可直接预览和下载的媒体卡片（`js/link-parser.js`）。
-- 调用 / 下载确认框在文本框编辑时实时重排：高度随内容自适应，超过 240px 上限后启用内部滚动，修复长内容被截断。
+- 调用 / 下载确认框支持按引号（`"..."` / `“...”`）分栏显示：每个引号内参数单独一栏，隐藏每栏引号标识，仅“编辑完整文本”中保留原引号；栏距紧凑，长内容超过 240px 后内部滚动。
 - 新增 `js/msg-guard.js`：统一包裹 `sendMessage`，读掉 `lastError`、给 Promise 补 `catch`，消除扩展重载后 "Receiving end does not exist" 的报错噪声。
 - 「更多功能」→「功能入口」6 个按钮一行排布；`homepage_url` 指向本仓库。
+
+## v2.7.4.6 更新说明
+
+1. 优化调用 / 下载确认窗口的文本展示：以引号（`"..."` / `“...”`）为分割点，每个引号内的参数单独显示为一栏。
+2. 每一栏隐藏引号标识，仅保留参数内容；引号仅在“编辑完整文本”中显示。
+3. 收紧每一栏的行距、内边距和栏间距，减少长参数列表占用的高度。
+4. 保留单栏直接编辑、完整文本编辑切换，以及长内容超过 240px 后的内部滚动。
 
 ## v2.7.4.5 更新说明
 
@@ -57,19 +64,19 @@
 
 Chromium 清单中的字段：
 
-```json
+``json
 "update_url": "https://raw.githubusercontent.com/CC-Hua/cat-catch-mod/main/updates.xml"
-```
+``
 
 Firefox 清单中的字段：
 
-```json
+``json
 "browser_specific_settings": {
   "gecko": {
     "update_url": "https://raw.githubusercontent.com/CC-Hua/cat-catch-mod/main/updates.json"
   }
 }
-```
+``
 
 更新清单默认指向本仓库 Releases 中的：
 

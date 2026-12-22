@@ -843,7 +843,90 @@ body.popupBody {
   border-radius: 8px;
 }
 
-.confirmBar textarea {
+/* 确认参数列表：按引号分段，每段引号内容单独一栏 */
+.confirmArgs {
+  display: block;
+  max-height: 240px;
+  overflow-x: hidden;
+  overflow-y: hidden;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.confirmArgs[hidden] {
+  display: none !important;
+}
+
+.confirmArgText {
+  margin: 0 0 2px;
+  padding: 0 2px;
+  color: var(--cc-muted);
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.confirmArgRow {
+  display: flex;
+  align-items: flex-start;
+  margin: 0 0 2px;
+  padding: 3px 7px;
+  border: 1px solid var(--cc-border);
+  border-radius: 7px;
+  background: var(--cc-card-2);
+}
+
+.confirmArgRow:last-child {
+  margin-bottom: 0;
+}
+
+.confirmBar .confirmArgInput {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  min-height: 17px;
+  max-height: 120px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--cc-text);
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-x: hidden;
+  overflow-y: hidden;
+  resize: none;
+  box-sizing: border-box;
+}
+
+.confirmRawToggle {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--cc-primary);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.confirmRawToggle:hover {
+  text-decoration: underline;
+}
+
+.confirmRawToggle[hidden] {
+  display: none !important;
+}
+
+.confirmBar .confirmRaw {
   display: block;
   width: 100%;
   /* 高度由脚本按内容实测后写入，超出上限后启用内部滚动 */
@@ -865,6 +948,10 @@ body.popupBody {
   overflow-x: hidden;
   overflow-y: hidden;
   resize: none;
+}
+
+.confirmBar .confirmRaw[hidden] {
+  display: none !important;
 }
 
 .confirmBar .confirmBtns {
