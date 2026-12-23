@@ -69,7 +69,7 @@ function parseConfirmText(rawText) {
 }
 
 function fitSingleConfirmTextarea(ta) {
-  if (!ta || ta.hidden) { return; }
+  if (!ta || ta.hidden || ta.offsetParent === null) { return; }
   const prevScrollTop = ta.scrollTop;
   const atBottom = prevScrollTop + ta.clientHeight >= ta.scrollHeight - 4;
   const caretAtEnd = ta.selectionStart >= ta.value.length - 1 && ta.selectionEnd >= ta.value.length - 1;
@@ -141,6 +141,7 @@ function renderConfirmStructured(confirm, rawText) {
     }
     const row = document.createElement("div");
     row.className = "confirmArgRow";
+    row.hidden = part.text === "";
     const input = document.createElement("textarea");
     input.className = "confirmArgInput";
     input.rows = 1;
@@ -148,7 +149,12 @@ function renderConfirmStructured(confirm, rawText) {
     input.value = part.text;
     input.setAttribute("aria-label", "参数内容");
     input.addEventListener("input", function () {
+      if (document.activeElement !== input) { row.hidden = input.value === ""; }
       syncConfirmRawFromRows(bar);
+      fitConfirmTextarea(confirm);
+    });
+    input.addEventListener("blur", function () {
+      row.hidden = input.value === "";
       fitConfirmTextarea(confirm);
     });
     row.appendChild(input);
@@ -202,8 +208,8 @@ function fitConfirmTextarea(confirm) {
 
 function createConfirmBar(rawText) {
   const confirm = $(`<div class="confirmBar">
-                    <div class="confirmArgs"></div>
                     <button type="button" class="confirmRawToggle" hidden>编辑完整文本</button>
+                    <div class="confirmArgs"></div>
                     <textarea class="width100 confirmRaw" rows="4" spellcheck="false" hidden></textarea>
                     <div class="confirmBtns">
                       <button class="button2" id="confirm">${i18n.confirm}</button>
