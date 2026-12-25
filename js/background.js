@@ -1020,12 +1020,37 @@ function badgeContentId(url) {
     }
 }
 
-// popup 尚未上报时，先按 content id 估算可见数量，避免 CCTV 这类 5 条线路的角标先显示 5
+// 与 popup-vdh.js 的 isBiliSegment 保持一致：B 站 m4s 分片在 popup 中会合并成一张 MP4 卡
+function isBiliSegmentItem(item) {
+    if (String(item?.ext || "").toLowerCase() !== "m4s") { return false; }
+    try {
+        const url = new URL(item.url || "");
+        if (/(^|\.)(bilivideo\.com|bilivideo\.cn|akamaized\.net|mountaintoys\.cn)$/i.test(url.hostname) ||
+            /\/upgcxcode\//i.test(url.pathname)) {
+            return true;
+        }
+    } catch (error) { /* ignore */ }
+    try {
+        const page = new URL(item.webUrl || item.initiator || "");
+        return /(^|\.)bilibili\.com$/i.test(page.hostname);
+    } catch (error) {
+        return false;
+    }
+}
+
+// popup 尚未上报时，先按 popup 的合并规则估算可见数量：
+// - m3u8 同 content id 线路算一张卡
+// - B 站同页面的 m4s 分片聚合后算一张卡
 function estimateBadgeNumber(tabId) {
     const list = cacheData[tabId] || [];
     const contentIds = new Set();
     let count = 0;
+    let hasBiliSegments = false;
     for (const item of list) {
+        if (isBiliSegmentItem(item)) {
+            hasBiliSegments = true;
+            continue;
+        }
         if (String(item.ext || "").toLowerCase() !== "m3u8") {
             count++;
             continue;
@@ -1037,7 +1062,7 @@ function estimateBadgeNumber(tabId) {
             count++;
         }
     }
-    return count + contentIds.size;
+    return count + contentIds.size + (hasBiliSegments ? 1 : 0);
 }
 
 // 当前标签应该显示的角标数：优先用 popup 合并后的可见数量

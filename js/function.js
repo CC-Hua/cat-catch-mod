@@ -145,8 +145,18 @@ function setHeaders(data, callBack, tabId = -1) {
     }
     for (let item of data) {
         if (!item.requestHeaders) { continue; }
+        let ruleId = Number(item.requestId);
+        if (!Number.isInteger(ruleId) || ruleId <= 0 || ruleId > 2147483647) {
+            // 非数字 requestId（例如 B 站单文件卡片的 "bili-single-..."）不能直接作 DNR 规则 ID
+            let hash = 0;
+            const idText = String(item.requestId);
+            for (let i = 0; i < idText.length; i++) {
+                hash = ((hash << 5) - hash + idText.charCodeAt(i)) >>> 0;
+            }
+            ruleId = 1500000000 + (hash % 500000000);
+        }
         const rule = {
-            "id": parseInt(item.requestId),
+            "id": ruleId,
             "action": {
                 "type": "modifyHeaders",
                 "requestHeaders": Object.keys(item.requestHeaders).map(key => ({ header: key, operation: "set", value: item.requestHeaders[key] }))
@@ -160,7 +170,7 @@ function setHeaders(data, callBack, tabId = -1) {
         if (item.cookie) {
             rule.action.requestHeaders.push({ header: "Cookie", operation: "set", value: item.cookie });
         }
-        rules.removeRuleIds.push(parseInt(item.requestId));
+        rules.removeRuleIds.push(ruleId);
         rules.addRules.push(rule);
     }
     chrome.declarativeNetRequest.updateSessionRules(rules, () => {

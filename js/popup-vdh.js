@@ -42,11 +42,15 @@
   function isBiliSegment(data) {
     if (!data || String(data.ext || "").toLowerCase() !== "m4s") { return false; }
     try {
-      const host = new URL(data.url || "").hostname;
-      return /(^|\.)(bilivideo\.com|bilivideo\.cn|akamaized\.net)$/i.test(host);
-    } catch (error) {
-      return false;
-    }
+      const urlObj = new URL(data.url || "");
+      const host = urlObj.hostname;
+      if (/(^|\.)(bilivideo\.com|bilivideo\.cn|akamaized\.net|mountaintoys\.cn)$/i.test(host) ||
+          /\/upgcxcode\//i.test(urlObj.pathname)) {
+        return true;
+      }
+    } catch (error) { /* ignore */ }
+    // B 站 CDN 域名会随线路变化（如 *.edge.mountaintoys.cn）；只要在 B 站页面上，m4s 分片都按 B 站分片处理
+    return isBiliPage(data);
   }
 
   function isWeakCover(url) {
@@ -543,10 +547,60 @@
     download: "下载"
   };
 
+  let actionMenuOpenedAt = 0;
+
   function refreshAllActionMenus() {
     $(".panel .actions").each(function () {
       const api = $(this).data("ccActionMenu");
       api && api.refresh();
+    });
+  }
+
+  function positionActionMenu($menu, $actions) {
+    const menuEl = $menu[0];
+    const actionsEl = $actions[0];
+    if (!menuEl || !actionsEl) { return; }
+    const margin = 6;
+    const gap = 4;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (!vw || !vh) { return; }
+    actionMenuViewportW = vw;
+    actionMenuViewportH = vh;
+    const rect = actionsEl.getBoundingClientRect();
+    const width = Math.min(232, Math.max(150, vw - margin * 2));
+    // 先按固定定位测量内容真实高度（不受 CSS max-height 240 限制）
+    $menu.css({
+      position: "fixed",
+      left: "0px",
+      top: "0px",
+      right: "auto",
+      bottom: "auto",
+      width: width + "px",
+      maxHeight: "none",
+      overflowY: "visible"
+    });
+    const naturalHeight = menuEl.scrollHeight || menuEl.offsetHeight || 0;
+    const maxHeight = Math.max(80, vh - margin * 2);
+    const height = Math.min(naturalHeight, maxHeight);
+    let top = rect.bottom + gap;
+    if (top + height > vh - margin) {
+      const above = rect.top - gap - height;
+      if (above >= margin) {
+        top = above;
+      } else {
+        // 上下都放不下时贴到视口内并允许菜单内部滚动
+        top = Math.max(margin, Math.min(top, vh - margin - height));
+      }
+    }
+    top = Math.max(margin, Math.min(top, Math.max(margin, vh - margin - height)));
+    let left = rect.right - width;
+    left = Math.max(margin, Math.min(left, Math.max(margin, vw - margin - width)));
+    $menu.css({
+      top: Math.round(top) + "px",
+      left: Math.round(left) + "px",
+      maxHeight: Math.round(height) + "px",
+      overflowY: naturalHeight > height ? "auto" : "visible"
     });
   }
 
@@ -558,6 +612,25 @@
     if (!$actions.length || !$menu.length || $actions.data("ccActionMenu")) { return; }
 
     const items = [];
+
+    // 卡片上的“下载”大按钮已隐藏，动作收进菜单；排在菜单第一项。
+    const $downloadBtn = $actions.children("#download");
+    if ($downloadBtn.length) {
+      const $icon = $('<img src="img/download.svg" class="icon download" alt="">');
+      const label = ($downloadBtn.attr("title") || "").trim() || ACTION_LABELS.download;
+      const $item = $('<div class="actionItem"></div>').attr("data-action", "download");
+      $item.append($icon);
+      $('<span class="actionLabel"></span>').text(label).appendTo($item);
+      const $pin = $('<button type="button" class="actionPin" title="设为首选功能">★</button>');
+      $item.append($pin);
+      // 不直接给图标绑 click，避免和菜单委托各触发一次下载。
+      const run = function () {
+        $downloadBtn.trigger("click");
+      };
+      $menu.append($item);
+      items.push({ key: "download", $item: $item, $icon: $icon, label: label, run: run });
+    }
+
     $actions.children("img.icon").each(function () {
       const $icon = $(this);
       const key = $icon.attr("id") || $icon.attr("class").split(/\s+/)[1] || "action";
@@ -582,40 +655,6 @@
       $menu.append($item);
       items.push({ key: key, $item: $item, $icon: $icon, label: label, run: run });
     });
-
-    // 额外提供“网页播放”，可直接设为首选功能
-    if (typeof G !== "undefined" && data.tabId == G.tabId && data.html.find(".playPageBtn").length) {
-      const $icon = $('<img src="img/play.png" class="icon pagePlayIcon" alt="">');
-      const $item = $('<div class="actionItem"></div>').attr("data-action", "playPage");
-      $item.append($icon);
-      $('<span class="actionLabel"></span>').text("网页播放").appendTo($item);
-      const $pin = $('<button type="button" class="actionPin" title="设为首选功能">★</button>');
-      const run = function () {
-        data.html.find(".playPageBtn").trigger("click");
-      };
-      $icon.on("click", run);
-      $item.append($pin);
-      $menu.append($item);
-      items.push({ key: "playPage", $item: $item, $icon: $icon, label: "网页播放", run: run });
-    }
-
-    // 卡片上的“下载”大按钮已隐藏，动作收进菜单，避免卡片右侧过宽。
-    const $downloadBtn = $actions.children("#download");
-    if ($downloadBtn.length) {
-      const $icon = $('<img src="img/download.svg" class="icon download" alt="">');
-      const label = ($downloadBtn.attr("title") || "").trim() || ACTION_LABELS.download;
-      const $item = $('<div class="actionItem"></div>').attr("data-action", "download");
-      $item.append($icon);
-      $('<span class="actionLabel"></span>').text(label).appendTo($item);
-      const $pin = $('<button type="button" class="actionPin" title="设为首选功能">★</button>');
-      $item.append($pin);
-      // 不直接给图标绑 click，避免和菜单委托各触发一次下载。
-      const run = function () {
-        $downloadBtn.trigger("click");
-      };
-      $menu.append($item);
-      items.push({ key: "download", $item: $item, $icon: $icon, label: label, run: run });
-    }
 
     function closeMenu() {
       $menu.addClass("hide");
@@ -645,14 +684,18 @@
       $toggle.toggleClass("hide", visible.length === 0);
     }
 
+    // 不再用 mousedown preventDefault：Firefox 下会干扰按钮的正常焦点/点击时序。
+    // 滚动/缩放不再直接关闭菜单（改为重新定位），首次点击也不会被误关。
     $toggle.on("click", function (event) {
       event.stopPropagation();
       const willOpen = $menu.hasClass("hide");
       $(".panel .actionMenu").addClass("hide");
       $(".panel .actions").removeClass("open");
       if (willOpen) {
+        actionMenuOpenedAt = Date.now();
         $menu.removeClass("hide");
         $actions.addClass("open");
+        positionActionMenu($menu, $actions);
       }
       return false;
     });
@@ -909,11 +952,7 @@
     $(document).on("click", "#openFilter, #more", function () {
       setTimeout(layoutBottom, 0);
     });
-    $(document).on("click", function (event) {
-      if ($(event.target).closest(".actions").length) { return; }
-      $(".panel .actionMenu").addClass("hide");
-      $(".panel .actions").removeClass("open");
-    });
+    // 关闭菜单统一由全局 capture mousedown 处理，避免依赖 click 冒泡路径。
     $(window).on("resize", function () {
       lastLayoutKey = "";
       layoutBottom();
@@ -978,10 +1017,10 @@
       media.webUrl = media.webUrl || G.tabUrl || "";
       media.favIconUrl = media.favIconUrl || "";
       media.isBiliSingle = true;
+      window._biliSingleAdded = true;
       const html = AddMedia(media, true);
       currentCount++;
       $current.append(html);
-      window._biliSingleAdded = true;
       UItoggle();
     });
   };
@@ -990,6 +1029,61 @@
     $(".panel .actionMenu").addClass("hide");
     $(".panel .actions").removeClass("open");
   }
+
+  // 根据当前打开菜单的锚点重新定位；锚点滚出视口时才关闭。
+  function positionOpenActionMenus() {
+    $(".panel .actions.open").each(function () {
+      const $actions = $(this);
+      const $menu = $actions.children(".actionMenu").not(".hide");
+      if (!$menu.length) {
+        $actions.removeClass("open");
+        return;
+      }
+      const rect = this.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      if (vh && (rect.bottom < 0 || rect.top > vh)) {
+        $menu.addClass("hide");
+        $actions.removeClass("open");
+        return;
+      }
+      positionActionMenu($menu, $actions);
+    });
+  }
+
+  let actionMenuPositionRaf = 0;
+  function schedulePositionActionMenus() {
+    if (actionMenuPositionRaf) { return; }
+    actionMenuPositionRaf = requestAnimationFrame(function () {
+      actionMenuPositionRaf = 0;
+      positionOpenActionMenus();
+    });
+  }
+
+  // 只监听用户实际按下外部区域来关闭，不再依赖冒泡路径（Firefox 下卡片标题会拦截冒泡）。
+  document.addEventListener("mousedown", function (event) {
+    const target = event.target;
+    if (target && target.closest && target.closest(".actions")) { return; }
+    closeAllActionMenus();
+  }, true);
+
+  // Firefox 的扩展弹窗在菜单打开时会反复派发尺寸相同的 resize 事件；
+  // 若每次都重排菜单会反过来触发下一轮 resize，形成刷新循环。
+  // 这里只在视口宽高真正变化时重新定位，相同尺寸的 resize 直接忽略。
+  let actionMenuViewportW = 0;
+  let actionMenuViewportH = 0;
+  window.addEventListener("resize", function () {
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (vw === actionMenuViewportW && vh === actionMenuViewportH) { return; }
+    actionMenuViewportW = vw;
+    actionMenuViewportH = vh;
+    schedulePositionActionMenus();
+  });
+  document.addEventListener("scroll", function (event) {
+    const target = event.target;
+    if (target && target.closest && target.closest(".actionMenu")) { return; }
+    schedulePositionActionMenus();
+  }, true);
 
   // 事件委托：菜单项/星标/首选按钮都走同一条路径。
   // 之前把 handler 绑在会被移动的 <img> 上，点击图标只会关闭菜单、不执行动作。

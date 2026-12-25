@@ -54,7 +54,19 @@
             title = info.title || title;
             duration = Number(info.duration) || 0;
             apiCover = info.pic || "";
-            apiUrl = "https://api.bilibili.com/x/player/playurl?bvid=" + video[1] + "&cid=" + info.cid + "&qn=64&fnval=1";
+            let cid = info.cid;
+            const pages = Array.isArray(info.pages) ? info.pages : [];
+            if (pages.length > 1) {
+                const pageNo = Math.max(1, parseInt(new URL(href).searchParams.get("p") || "1", 10) || 1);
+                const currentPage = pages.find(function (item) { return Number(item.page) === pageNo; }) || pages[pageNo - 1];
+                if (currentPage && currentPage.cid) {
+                    cid = currentPage.cid;
+                    if (currentPage.part) {
+                        title = (info.title || title) + " - P" + (currentPage.page || pageNo) + " " + currentPage.part;
+                    }
+                }
+            }
+            apiUrl = "https://api.bilibili.com/x/player/playurl?bvid=" + video[1] + "&cid=" + cid + "&qn=64&fnval=1";
         } else {
             throw new Error("不是 B 站视频页");
         }

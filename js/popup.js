@@ -277,6 +277,7 @@ chrome.downloads.onChanged.addListener(function (item) {
   }
 });
 // 复选框状态 点击返回或者全选后 影响新加入的资源 复选框勾选状态
+// 默认开启勾选：打开 popup 自动选中当前页面卡片
 let checkboxState = true;
 
 // 扩展内预览 m3u8 时，部分站点不给 chrome-extension:// 返回 CORS 头。
@@ -755,6 +756,14 @@ function AddMedia(data, currentTab = true) {
       openParser(data, { autoDown: true });
       return false;
     }
+    // B 站单文件/未被聚合的 m4s 分片都必须携带 Referer，浏览器 downloads API 不允许设置该请求头，
+    // 改走内置下载器，由 DNR 规则补上 Referer/Origin。
+    const isBiliHeaderMedia = data.isBiliSingle || (typeof window.vdhIsBiliSegment === "function" && window.vdhIsBiliSegment(data));
+    if (isBiliHeaderMedia) {
+      // downFileName 是 AddMedia 定义的非枚举 getter，JSON 传递时补一份普通字段，下载器才能用页面标题命名
+      catDownload(Object.assign({}, data, { downFileName: data.downFileName }));
+      return false;
+    }
     chrome.downloads.download({
       url: data.url,
       filename: data.downFileName,
@@ -1050,6 +1059,9 @@ $('#allTab').click(function () {
 // 下载选中文件
 $('#DownFile').click(function () {
   const [checkedData, maxSize] = getCheckedData();
+  if (!checkedData.length) {
+    return;
+  }
   if (checkedData.length >= 10 && !confirm(i18n("confirmDownload", [checkedData.length]))) {
     return;
   }
@@ -1060,6 +1072,7 @@ $('#DownFile').click(function () {
     });
     return;
   }
+  const headerItems = [];
   let index = 0;
   for (let data of checkedData) {
     if (G.m3u8dl && (data.parsing == "m3u8" || data.parsing == "mpd") && !data.url.startsWith("blob:")) {
@@ -1070,6 +1083,12 @@ $('#DownFile').click(function () {
     }
     if (G.m3u8AutoDown && data.parsing == "m3u8") {
       openParser(data, { autoDown: true, autoClose: true });
+      continue;
+    }
+    // B 站单文件/原始 m4s 需要带 Referer，不能走 chrome.downloads.download（会 403 存成 .htm）
+    const isBiliHeaderMedia = data.isBiliSingle || (typeof window.vdhIsBiliSegment === "function" && window.vdhIsBiliSegment(data));
+    if (isBiliHeaderMedia) {
+      headerItems.push(Object.assign({}, data, { downFileName: data.downFileName }));
       continue;
     }
     // 以防止popup页面被关闭 丢失下载数据 批量下载前临时修改为 后台下载
@@ -1083,6 +1102,9 @@ $('#DownFile').click(function () {
       }, function (id) { downData[id] = data; });
     }, index * 100);
   };
+  if (headerItems.length) {
+    catDownload(headerItems);
+  }
 });
 // 合并下载
 $mergeDown.click(async function () {
@@ -1481,12 +1503,14 @@ const interval = setInterval(async function () {
     if (!Message.Message || !Message.data) { return; }
     // 添加资源
     if (Message.Message == "popupAddData") {
-      const html = AddMedia(Message.data, Message.data.tabId == G.tabId);
-      if (Message.data.tabId == G.tabId) {
-        if (window._biliSingleAdded && typeof window.vdhIsBiliSegment === "function" && window.vdhIsBiliSegment(Message.data)) {
-          sendResponse("OK");
-          return;
-        }
+      const isCurrentTab = Message.data.tabId == G.tabId;
+      // 已生成 B 站单文件 MP4 后，后续迟到的 m4s 分片不要再进 allData/DOM，否则重开 popup 会同时出现分片和 MP4 两张卡片
+      if (isCurrentTab && window._biliSingleAdded && typeof window.vdhIsBiliSegment === "function" && window.vdhIsBiliSegment(Message.data)) {
+        sendResponse("OK");
+        return true;
+      }
+      const html = AddMedia(Message.data, isCurrentTab);
+      if (isCurrentTab) {
         !currentCount && $mediaList.append($current);
         currentCount = typeof window.vdhVisibleCount === "function" ? window.vdhVisibleCount() : currentCount + 1;
         $current[G.reverse ? 'prepend' : 'append'](html);

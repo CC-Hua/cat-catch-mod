@@ -4,6 +4,8 @@ class Downloader {
         this.fragments = fragments;      // 切片列表
         this.allFragments = fragments;   // 储存所有原始切片列表
         this.thread = thread;            // 线程数
+        this.parallelDownload = false;   // 单文件多连接 Range 下载（猫抓下载器开启）
+        this.parallelConnections = 6;    // 单文件并行连接数
         this.events = {};                // events
         this.pipeline = [];              // 数据处理管线
         this.autoRetry = false;          // 默认不会自动重试
@@ -245,45 +247,16 @@ class Downloader {
             };
         }
 
+        // 大文件优先多连接分段下载，失败/不支持 Range 时回退普通单连接
+        // 流式下载同样走并行分块，按顺序写入 streamSaver writer
+        const shouldParallel = this.parallelDownload && !fragment.byteRange && !fragment.retry && !fragment.initSegment;
+        const request = shouldParallel
+            ? this._downloadParallel(fragment, options, controller)
+                .then(buffer => buffer === null ? this._fetchSingle(fragment, options) : buffer)
+            : this._fetchSingle(fragment, options);
+
         // 开始下载
-        fetch(fragment.url, options)
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error(response.status, { cause: 'HTTPError' });
-                }
-                const reader = response.body?.getReader();
-                if (!reader) {
-                    throw new Error('Response body is not readable', { cause: 'EmptyBody' });
-                }
-                const contentLength = parseInt(response.headers.get('content-length')) || 0;
-                fragment.contentType = response.headers.get('content-type') ?? 'null';
-                let receivedLength = 0;
-                const chunks = [];
-                const pump = async () => {
-                    while (true) {
-                        const { value, done } = await reader.read();
-                        if (done) { break; }
-
-                        // 流式下载
-                        fragment.fileStream ? fragment.fileStream.write(new Uint8Array(value)) : chunks.push(value);
-
-                        receivedLength += value.length;
-                        this.emit('itemProgress', fragment, false, receivedLength, contentLength, value);
-                    }
-                    if (fragment.fileStream) {
-                        return new ArrayBuffer();
-                    }
-                    const allChunks = new Uint8Array(receivedLength);
-                    let position = 0;
-                    for (const chunk of chunks) {
-                        allChunks.set(chunk, position);
-                        position += chunk.length;
-                    }
-                    this.emit('itemProgress', fragment, true);
-                    return allChunks.buffer;
-                }
-                return pump();
-            })
+        request
             // 数据处理函数
             .then(async (buffer) => {
                 this.emit('rawBuffer', buffer, fragment);
@@ -299,7 +272,7 @@ class Downloader {
 
                 // 成功数+1 累计buffer大小和视频时长
                 this.success++;
-                this.buffersize += buffer.byteLength;
+                this.buffersize += buffer.byteLength ?? buffer.size ?? 0;
                 this.duration += fragment.duration ?? 0;
 
                 // 下载对象来自错误列表 从错误列表内删除
@@ -344,6 +317,366 @@ class Downloader {
                     this.downloader();
                 }
             });
+    }
+    /**
+     * 普通单连接下载
+     * @param {object} fragment
+     * @param {object} options fetch 参数
+     * @returns {Promise<ArrayBuffer>}
+     */
+    _fetchSingle(fragment, options) {
+        return fetch(fragment.url, options)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(response.status, { cause: 'HTTPError' });
+                }
+                const reader = response.body?.getReader();
+                if (!reader) {
+                    throw new Error('Response body is not readable', { cause: 'EmptyBody' });
+                }
+                const contentLength = parseInt(response.headers.get('content-length')) || 0;
+                fragment.contentType = response.headers.get('content-type') ?? 'null';
+                let receivedLength = 0;
+                const chunks = [];
+                const pump = async () => {
+                    while (true) {
+                        const { value, done } = await reader.read();
+                        if (done) { break; }
+
+                        // 流式下载
+                        fragment.fileStream ? fragment.fileStream.write(new Uint8Array(value)) : chunks.push(value);
+
+                        receivedLength += value.length;
+                        this.emit('itemProgress', fragment, false, receivedLength, contentLength, value);
+                    }
+                    if (fragment.fileStream) {
+                        return new ArrayBuffer();
+                    }
+                    const allChunks = new Uint8Array(receivedLength);
+                    let position = 0;
+                    for (const chunk of chunks) {
+                        allChunks.set(chunk, position);
+                        position += chunk.length;
+                    }
+                    this.emit('itemProgress', fragment, true);
+                    return allChunks.buffer;
+                }
+                return pump();
+            });
+    }
+    /**
+     * 流式下载的多连接 Range 并行实现：
+     * 多个连接并发读取固定大小分块，按文件顺序写入 streamSaver writer，
+     * 既利用多连接提速，又避免边下边存模式因 writer 顺序要求退化成单连接。
+     * @param {object} fragment
+     * @param {WritableStreamDefaultWriter} writer
+     * @param {object} options fetch 参数
+     * @param {AbortController} controller
+     * @param {number} total 文件总长度
+     * @param {number} connections 并发连接数
+     * @param {object} baseHeaders 基础请求头
+     * @returns {Promise<ArrayBuffer|null>}
+     */
+    async _downloadParallelStream(fragment, writer, options, controller, total, connections, baseHeaders) {
+        const MIN_CHUNK_SIZE = 2 * 1024 * 1024;
+        const MAX_CHUNK_SIZE = 8 * 1024 * 1024;
+        const chunkSize = Math.min(MAX_CHUNK_SIZE, Math.max(MIN_CHUNK_SIZE, Math.ceil(total / Math.max(1, connections * 4))));
+        const chunks = [];
+        for (let start = 0; start < total; start += chunkSize) {
+            chunks.push({ start, end: Math.min(total - 1, start + chunkSize - 1) });
+        }
+        const maxBuffered = chunkSize * Math.max(2, connections);
+        const pending = new Map();
+        const waiters = [];
+        const partControllers = new Set();
+        let nextIndex = 0;
+        let nextWriteIndex = 0;
+        let bufferedBytes = 0;
+        let receivedLength = 0;
+        let contentTypeSet = false;
+        let firstError = null;
+        let writeError = null;
+        let stopped = false;
+        let writeChain = Promise.resolve();
+
+        const wakeWaiters = () => {
+            while (waiters.length) {
+                const resolve = waiters.shift();
+                resolve();
+            }
+        };
+        const abortParts = () => {
+            partControllers.forEach(item => {
+                try { item.abort(); } catch (error) { /* ignore */ }
+            });
+        };
+        const stop = () => {
+            if (stopped) { return; }
+            stopped = true;
+            abortParts();
+            wakeWaiters();
+        };
+        const onParentAbort = () => stop();
+        controller.signal.addEventListener('abort', onParentAbort, { once: true });
+
+        const flushWrites = () => {
+            while (pending.has(nextWriteIndex)) {
+                const chunk = pending.get(nextWriteIndex);
+                pending.delete(nextWriteIndex);
+                bufferedBytes -= chunk.length;
+                nextWriteIndex++;
+                writeChain = writeChain.then(async () => {
+                    if (writeError) { return; }
+                    try {
+                        await writer.write(chunk);
+                        receivedLength += chunk.length;
+                        this.emit('itemProgress', fragment, false, receivedLength, total, chunk);
+                    } catch (error) {
+                        writeError = error;
+                        stop();
+                        throw error;
+                    }
+                }).catch(error => {
+                    if (!writeError) { writeError = error; }
+                    stop();
+                });
+            }
+            if (bufferedBytes < maxBuffered) { wakeWaiters(); }
+        };
+
+        const waitBuffer = async () => {
+            while (!stopped && bufferedBytes >= maxBuffered) {
+                await new Promise(resolve => waiters.push(resolve));
+            }
+        };
+
+        const worker = async () => {
+            try {
+                while (!stopped) {
+                    if (controller.signal.aborted) {
+                        throw new DOMException('The operation was aborted.', 'AbortError');
+                    }
+                    await waitBuffer();
+                    if (stopped) { return; }
+                    const index = nextIndex++;
+                    if (index >= chunks.length) { return; }
+                    const range = chunks[index];
+                    const partController = new AbortController();
+                    partControllers.add(partController);
+                    try {
+                        const response = await fetch(fragment.url, {
+                            ...options,
+                            signal: partController.signal,
+                            headers: {
+                                ...baseHeaders,
+                                'Range': `bytes=${range.start}-${range.end}`
+                            }
+                        });
+                        if (!response.ok) {
+                            throw new Error(response.status, { cause: 'HTTPError' });
+                        }
+                        if (response.status !== 206) {
+                            try { await response.body?.cancel(); } catch (error) { /* ignore */ }
+                            const error = new Error('RangeUnsupported', { cause: 'RangeUnsupported' });
+                            error.code = 'RangeUnsupported';
+                            throw error;
+                        }
+                        if (!contentTypeSet) {
+                            fragment.contentType = response.headers.get('content-type') ?? 'null';
+                            contentTypeSet = true;
+                        }
+                        const reader = response.body?.getReader();
+                        if (!reader) {
+                            throw new Error('Response body is not readable', { cause: 'EmptyBody' });
+                        }
+                        const partLength = range.end - range.start + 1;
+                        const partBuffer = new Uint8Array(partLength);
+                        let offset = 0;
+                        while (offset < partLength) {
+                            const { value, done } = await reader.read();
+                            if (done) { break; }
+                            if (!value || !value.length) { continue; }
+                            const remaining = partLength - offset;
+                            const writeLength = Math.min(value.length, remaining);
+                            partBuffer.set(writeLength === value.length ? value : value.subarray(0, writeLength), offset);
+                            offset += writeLength;
+                        }
+                        if (offset < partLength) {
+                            throw new Error('Incomplete range', { cause: 'IncompleteRange' });
+                        }
+                        if (stopped) { return; }
+                        pending.set(index, partBuffer);
+                        bufferedBytes += partBuffer.length;
+                        flushWrites();
+                    } finally {
+                        partControllers.delete(partController);
+                    }
+                }
+            } catch (error) {
+                if (!firstError) { firstError = error; }
+                stop();
+            }
+        };
+
+        try {
+            if (controller.signal.aborted) {
+                throw new DOMException('The operation was aborted.', 'AbortError');
+            }
+            await Promise.all(Array.from({ length: Math.max(2, connections) }, () => worker()));
+            await writeChain;
+            if (writeError) { throw writeError; }
+            if (controller.signal.aborted) {
+                throw new DOMException('The operation was aborted.', 'AbortError');
+            }
+            if (firstError) { throw firstError; }
+            if (nextWriteIndex !== chunks.length || receivedLength !== total) {
+                throw new Error('Incomplete range', { cause: 'IncompleteRange' });
+            }
+            this.emit('itemProgress', fragment, true);
+            return new ArrayBuffer(0);
+        } catch (error) {
+            stop();
+            if (controller.signal.aborted) {
+                throw new DOMException('The operation was aborted.', 'AbortError');
+            }
+            if (error && error.code === 'RangeUnsupported' && receivedLength === 0) {
+                return null;
+            }
+            throw error;
+        } finally {
+            controller.signal.removeEventListener('abort', onParentAbort);
+            stop();
+        }
+    }
+    /**
+     * 多连接 Range 并行下载大文件
+     * 服务器不支持 Range 时返回 null，由调用方回退单连接下载。
+     * @param {object} fragment
+     * @param {object} options fetch 参数
+     * @param {AbortController} controller
+     * @returns {Promise<ArrayBuffer|null>}
+     */
+    _downloadParallel(fragment, options, controller) {
+        const baseHeaders = { ...(options.headers || {}) };
+        const streamWriter = fragment.fileStream;
+        // 用 1KB 范围探测总长度和 Range 支持；部分 CDN 会对 bytes=0-0 返回 403
+        const probeOptions = {
+            ...options,
+            headers: { ...baseHeaders, 'Range': 'bytes=0-1023' }
+        };
+        return fetch(fragment.url, probeOptions).then(async response => {
+            if (!response.ok && response.status !== 206) {
+                throw new Error(response.status, { cause: 'HTTPError' });
+            }
+            try { await response.body?.cancel(); } catch (error) { /* ignore */ }
+            if (response.status !== 206) { return null; }
+            const rangeHeader = response.headers.get('content-range') || '';
+            const match = /bytes\s+0-\d+\/(\d+)/i.exec(rangeHeader);
+            const total = match ? parseInt(match[1], 10) : 0;
+            // 小于 4MB 的文件单连接即可
+            const MIN_PARALLEL_SIZE = 4 * 1024 * 1024;
+            if (!total || total < MIN_PARALLEL_SIZE) { return null; }
+
+            const maxConnections = Math.max(2, parseInt(this.parallelConnections, 10) || 6);
+            const connections = Math.min(maxConnections, Math.max(2, Math.ceil(total / MIN_PARALLEL_SIZE)));
+            if (streamWriter) {
+                return this._downloadParallelStream(fragment, streamWriter, options, controller, total, connections, baseHeaders);
+            }
+            const partSize = Math.ceil(total / connections);
+            const ranges = [];
+            for (let start = 0; start < total; start += partSize) {
+                ranges.push({ start, end: Math.min(total - 1, start + partSize - 1) });
+            }
+
+            const partControllers = [];
+            const abortParts = () => {
+                partControllers.forEach(item => {
+                    try { item.abort(); } catch (error) { /* ignore */ }
+                });
+            };
+            const onParentAbort = () => abortParts();
+            if (controller.signal.aborted) {
+                throw new DOMException('The operation was aborted.', 'AbortError');
+            }
+            controller.signal.addEventListener('abort', onParentAbort, { once: true });
+
+            let receivedLength = 0;
+            let contentTypeSet = false;
+            const chunks = new Array(ranges.length);
+            const tasks = ranges.map((range, partIndex) => {
+                const partController = new AbortController();
+                partControllers.push(partController);
+                const partOptions = {
+                    ...options,
+                    signal: partController.signal,
+                    headers: {
+                        ...baseHeaders,
+                        'Range': `bytes=${range.start}-${range.end}`
+                    }
+                };
+                return fetch(fragment.url, partOptions).then(async response => {
+                    if (!response.ok) {
+                        throw new Error(response.status, { cause: 'HTTPError' });
+                    }
+                    if (response.status !== 206) {
+                        try { await response.body?.cancel(); } catch (error) { /* ignore */ }
+                        const error = new Error('RangeUnsupported', { cause: 'RangeUnsupported' });
+                        error.code = 'RangeUnsupported';
+                        throw error;
+                    }
+                    if (!contentTypeSet) {
+                        fragment.contentType = response.headers.get('content-type') ?? 'null';
+                        contentTypeSet = true;
+                    }
+                    const reader = response.body?.getReader();
+                    if (!reader) {
+                        throw new Error('Response body is not readable', { cause: 'EmptyBody' });
+                    }
+                    const partLength = range.end - range.start + 1;
+                    const partBuffer = new Uint8Array(partLength);
+                    let offset = 0;
+                    while (offset < partLength) {
+                        const { value, done } = await reader.read();
+                        if (done) { break; }
+                        if (!value || !value.length) { continue; }
+                        const remaining = partLength - offset;
+                        const writeLength = Math.min(value.length, remaining);
+                        partBuffer.set(writeLength === value.length ? value : value.subarray(0, writeLength), offset);
+                        offset += writeLength;
+                        receivedLength += writeLength;
+                        this.emit('itemProgress', fragment, false, receivedLength, total, value);
+                    }
+                    if (offset < partLength) {
+                        throw new Error('Incomplete range', { cause: 'IncompleteRange' });
+                    }
+                    chunks[partIndex] = partBuffer;
+                    return partBuffer;
+                });
+            });
+
+            return Promise.all(tasks).then(() => {
+                controller.signal.removeEventListener('abort', onParentAbort);
+                let position = 0;
+                for (const chunk of chunks) {
+                    position += chunk.length;
+                }
+                if (position !== total) {
+                    throw new Error('Incomplete range', { cause: 'IncompleteRange' });
+                }
+                this.emit('itemProgress', fragment, true);
+                // 直接用各分块构造 Blob，省去合并整文件拷贝与二次 Blob 复制，加快交给浏览器保存
+                const blobType = fragment.contentType && fragment.contentType !== 'null' ? fragment.contentType : '';
+                return new Blob(chunks, { type: blobType });
+            }).catch(error => {
+                controller.signal.removeEventListener('abort', onParentAbort);
+                abortParts();
+                // 服务器忽略 Range 时回退普通下载；用户主动停止的 AbortError 继续抛出
+                if (error && error.code === 'RangeUnsupported' && !controller.signal.aborted) {
+                    return null;
+                }
+                throw error;
+            });
+        });
     }
     /**
      * 开始下载 准备数据 调用下载器
