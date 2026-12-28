@@ -9,6 +9,10 @@ chrome.storage.sync.get(G.OptionLists, function (items) {
             items[key] = G.OptionLists[key];
         }
     }
+    // 旧版 G.damnUrl 抖音屏蔽规则一次性迁入屏蔽网址列表
+    if (typeof ensureBlockUrlPreset === "function") {
+        ensureBlockUrlPreset(items);
+    }
     if (items.Ext === undefined || items.Type === undefined || items.Regex === undefined) {
         location.reload();
     }
@@ -319,19 +323,25 @@ $("#testRegex, #testUrl").keyup(function () {
 });
 //导出配置
 $("#exportOptions").bind("click", function () {
-    chrome.storage.sync.get(null, function (items) {
+    chrome.storage.sync.get(null, function (stored) {
+        if (chrome.runtime.lastError) { stored = {}; }
+        // 导出完整生效配置：默认设置 + 实际存储的设置
+        const items = { ...G.OptionLists, ...(stored || {}) };
         let ExportData = JSON.stringify(items);
-        ExportData = "data:text/plain," + Base64.encode(ExportData);
+        ExportData = Base64.encode(ExportData);
         let date = new Date();
         const filename = `cat-catch-${chrome.runtime.getManifest().version}-${date.getFullYear()}${appendZero(date.getMonth() + 1)}${appendZero(date.getDate())}T${appendZero(date.getHours())}${appendZero(date.getMinutes())}.txt`;
-        if (G.isFirefox) {
-            downloadDataURL(ExportData, filename);
-            return;
-        }
-        chrome.downloads.download({
-            url: ExportData,
-            filename: filename
-        });
+        // 使用 Blob + a[download] 下载，确保 Edge 开启“另存为”提示时也能正确预填文件名
+        const blob = new Blob([ExportData], { type: "text/plain;charset=utf-8" });
+        const blobUrl = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = filename;
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
     });
 });
 //导入配置

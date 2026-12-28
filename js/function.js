@@ -461,16 +461,6 @@ function send2localArray(action, arrayData, tabId = 0) {
     return executeCoreRequest(postData, { action, tabId });
 }
 
-function isDamnUrl(url) {
-    for (let key in G.damnUrl) {
-        G.damnUrl[key].lastIndex = 0;
-        if (G.damnUrl[key].test(url)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 /**
  * 判断url是否在屏蔽网址中
  * @param {String} url 

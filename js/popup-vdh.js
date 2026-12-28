@@ -661,13 +661,30 @@
       $actions.removeClass("open");
     }
 
-    function refresh() {
-      const visible = items.filter(function (item) { return !item.$icon.hasClass("hide"); });
+    function visibleActionItems() {
+      return items.filter(function (item) { return !item.$icon.hasClass("hide"); });
+    }
+
+    // 默认首选“调用”；若设置中未启用“调用”则回退到“下载”。
+    // 用户通过星标手动指定过首选功能时，优先尊重用户选择。
+    function resolvePrimaryKey(visible) {
       let key = localStorage.getItem("ccPrimaryAction") || "";
-      if (!key || key === "play") { key = "download"; }
+      if (!key || key === "play") {
+        key = visible.some(function (item) { return item.key === "invoke"; }) ? "invoke" : "download";
+      }
       let current = visible.find(function (item) { return item.key === key; });
-      if (!current) { current = visible.find(function (item) { return item.key === "download"; }); }
-      if (!current) { current = visible[0]; }
+      if (!current) {
+        current = visible.find(function (item) { return item.key === "download"; })
+          || visible.find(function (item) { return item.key === "invoke"; })
+          || visible[0];
+      }
+      return current ? current.key : "";
+    }
+
+    function refresh() {
+      const visible = visibleActionItems();
+      const key = resolvePrimaryKey(visible);
+      const current = visible.find(function (item) { return item.key === key; });
       if (!current) {
         $primary.addClass("hide");
       } else {
@@ -675,7 +692,6 @@
           .removeAttr("title")
           .attr("aria-label", current.label)
           .html($('<img alt="">').attr("src", current.$icon.attr("src")));
-        key = current.key;
       }
       items.forEach(function (item) {
         item.$item.toggleClass("hide", item.$icon.hasClass("hide"));
@@ -704,12 +720,7 @@
     const originalRefresh = refresh;
     function refreshWithKey() {
       originalRefresh();
-      const visible = items.filter(function (item) { return !item.$icon.hasClass("hide"); });
-      let key = localStorage.getItem("ccPrimaryAction") || "";
-      if (!key || key === "play") { key = "download"; }
-      if (!visible.some(function (item) { return item.key === key; })) {
-        key = visible.some(function (item) { return item.key === "download"; }) ? "download" : (visible[0] ? visible[0].key : "");
-      }
+      const key = resolvePrimaryKey(visibleActionItems());
       $primary.attr("data-action", key);
     }
 
@@ -741,7 +752,7 @@
     $primary.on("click", function (event) {
       event.preventDefault();
       event.stopPropagation();
-      const key = $(this).attr("data-action") || localStorage.getItem("ccPrimaryAction") || "download";
+      const key = $(this).attr("data-action") || resolvePrimaryKey(visibleActionItems());
       const item = items.find(function (entry) { return entry.key === key; });
       if (item) { item.run(); }
       closeAllActionMenus();
@@ -1110,7 +1121,11 @@
     event.preventDefault();
     event.stopPropagation();
     const $actions = $(this).closest(".actions");
-    const key = $(this).attr("data-action") || localStorage.getItem("ccPrimaryAction") || "download";
+    let key = $(this).attr("data-action") || "";
+    if (!key) {
+      key = $actions.find(".actionItem[data-action='invoke']:not(.hide)").length ? "invoke"
+        : ($actions.find(".actionItem[data-action='download']:not(.hide)").length ? "download" : "");
+    }
     const $item = $actions.find(".actionItem").filter(function () {
       return $(this).attr("data-action") === key && !$(this).hasClass("hide");
     }).first();

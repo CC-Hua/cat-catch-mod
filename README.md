@@ -2,7 +2,7 @@
 
 基于 [xifangczy/cat-catch](https://github.com/xifangczy/cat-catch) **2.7.4** 修改的非官方自用版，按 GPL-3.0 发布。原项目版权归原作者所有；本仓库只包含改版源码和更新配置。
 
-- 当前版本：`2.7.4.8`（展示名 `2.7.4-08`）
+- 当前版本：`2.7.4.9`（展示名 `2.7.4-09`）
 - 更新详情：[GitHub Releases](https://github.com/CC-Hua/cat-catch-mod/releases)
 - 扩展名称：猫抓自用版
 - 许可证：GPL-3.0，见 [LICENSE](LICENSE)

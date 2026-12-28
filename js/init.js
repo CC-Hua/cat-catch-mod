@@ -6,12 +6,6 @@ G.initLocalComplete = false;
 var cacheData = { init: true };
 G.blockUrlSet = new Set();    // 屏蔽网址列表
 
-// 避免抓取列表
-G.damnUrl = [
-    /^https:\/\/.*\.douyin\.com\/.*$/i,
-];
-G.damnUrlSet = new Set();
-
 // 初始化当前tabId
 chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
     if (tabs[0] && tabs[0].id) {
@@ -37,14 +31,14 @@ G.OptionLists = {
         { "ext": "wma", "size": 0, "operator": ">=", "unit": "KB", "state": true },
         { "ext": "wav", "size": 0, "operator": ">=", "unit": "KB", "state": true },
         { "ext": "m4a", "size": 0, "operator": ">=", "unit": "KB", "state": true },
-        { "ext": "ts", "size": 0, "operator": ">=", "unit": "KB", "state": false },
+        { "ext": "ts", "size": 10, "operator": ">=", "unit": "MB", "state": true },
         { "ext": "webm", "size": 0, "operator": ">=", "unit": "KB", "state": true },
         { "ext": "ogg", "size": 0, "operator": ">=", "unit": "KB", "state": true },
         { "ext": "ogv", "size": 0, "operator": ">=", "unit": "KB", "state": true },
         { "ext": "acc", "size": 0, "operator": ">=", "unit": "KB", "state": true },
         { "ext": "mov", "size": 0, "operator": ">=", "unit": "KB", "state": true },
         { "ext": "mkv", "size": 0, "operator": ">=", "unit": "KB", "state": true },
-        { "ext": "m4s", "size": 0, "operator": ">=", "unit": "KB", "state": true },
+        { "ext": "m4s", "size": 10, "operator": ">=", "unit": "MB", "state": true },
         { "ext": "m3u8", "size": 0, "operator": ">=", "unit": "KB", "state": true },
         { "ext": "m3u", "size": 0, "operator": ">=", "unit": "KB", "state": true },
         { "ext": "mpeg", "size": 0, "operator": ">=", "unit": "KB", "state": true },
@@ -57,10 +51,6 @@ G.OptionLists = {
         { "ext": "vid", "size": 0, "operator": ">=", "unit": "KB", "state": true },
         { "ext": "aac", "size": 0, "operator": ">=", "unit": "KB", "state": true },
         { "ext": "mpd", "size": 0, "operator": ">=", "unit": "KB", "state": true },
-        { "ext": "weba", "size": 0, "operator": ">=", "unit": "KB", "state": true },
-        { "ext": "opus", "size": 0, "operator": ">=", "unit": "KB", "state": true },
-        { "ext": "srt", "size": 0, "operator": ">=", "unit": "KB", "state": false },
-        { "ext": "vtt", "size": 0, "operator": ">=", "unit": "KB", "state": false },
     ],
     Type: [
         { "type": "audio/*", "size": 0, "operator": ">=", "unit": "KB", "state": true },
@@ -74,39 +64,39 @@ G.OptionLists = {
         { "type": "application/m4s", "size": 0, "operator": ">=", "unit": "KB", "state": true },
     ],
     Regex: [
-        { "type": "ig", "regex": "https://cache\\.video\\.[a-z]*\\.com/dash\\?tvid=.*", "ext": "json", "state": false },
+        { "type": "ig", "regex": "https://cache\\.video\\.[a-z]*\\.com/dash\\?tvid=.*", "ext": "json", "blackList": false, "state": false },
         { "type": "ig", "regex": ".*\\.bilivideo\\.(com|cn).*\\/live-bvc\\/.*m4s", "ext": "", "blackList": true, "state": false },
         { "type": "ig", "regex": "(^https://scontent[a-z0-9-]*\\.cdninstagram\\.com/.*)&bytestart=.*", "ext": "", "blackList": false, "state": false },
         { "type": "ig", "regex": "(^https://.*\\.fbcdn\\.net/.*)&bytestart=.*", "ext": "", "blackList": false, "state": false },
     ],
-    TitleName: false,   // 使用自定义文件名保存文件(默认为网页标题)
+    TitleName: true,   // 使用自定义文件名保存文件(默认为网页标题)
     Player: "", // 使用本地播放器调用协议打开视频预览
     ShowWebIco: !G.isMobile,    // 显示网页图标
     MobileUserAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",   // 模拟手机浏览器UA
 
     // m3u8dl: 协议
     m3u8dl: 0,  // 0:禁用 1:CIL 2:RE
-    m3u8dlArg: `"\${url}" --save-dir "%USERPROFILE%\\Downloads\\m3u8dl" --save-name "\${title}_\${now}" \${referer|exists:'-H "Referer:*"'} \${cookie|exists:'-H "Cookie:*"'} --no-log`,
-    m3u8dlConfirm: false, // 点击下载后是否提示 确认参数
+    m3u8dlArg: `"\${url}" --save-dir "E:\\Program Files\\M3U8\\output" --save-name "\${title|before:' - ',true|regexp:"^(.*?)\\.*$"|filter:"_"}" \${referer|exists:'-H "Referer:*"'} --del-after-done --no-log --download-retry-count 15 --check-segments-count false`,
+    m3u8dlConfirm: true, // 点击下载后是否提示 确认参数
 
-    playbackRate: 2,    // 默认播放倍率
+    playbackRate: 2.1,    // 默认播放倍率
 
     // 复制
-    copyM3U8: "${url}",
+    copyM3U8: `\${title|before:' - ',true|regexp:"^(.*?)\\.*$"|filter:"_"},\${url}`,
     copyMPD: "${url}",
     copyOther: "${url}",
 
     autoClearMode: 1,   // 清理模式 0:不清理 1:正常清理 2:更频繁
     catDownload: false, // 始终不启用猫抓下载器
-    saveAs: false,  // 下载完选择保存目录 另存为
+    saveAs: true,  // 下载完选择保存目录 另存为
     userAgent: "",
-    downFileName: "${title}.${ext}",    // 默认下载文件名
+    downFileName: `\${title|before:' - ',true|regexp:"^(.*?)\\.*$"|filter:"_"}.\${ext}`,    // 默认下载文件名
     css: "",    // 自定义css
     checkDuplicates: true,  // 检查重复项
     enable: true,   // 启用总开关
     downActive: !G.isMobile,    // 手机端默认不启用 后台下载
     downAutoClose: true,    // 下载后自动关闭
-    downStream: false,  // 边下边存
+    downStream: true,  // 边下边存
 
     // Aria2
     aria2Rpc: "http://localhost:6800/jsonrpc",
@@ -132,12 +122,12 @@ G.OptionLists = {
 
     // 远程调用
     invoke: false,
-    invokeText: `m3u8dlre:"\${url}" --save-dir "%USERPROFILE%\\Downloads" --del-after-done --save-name "\${title}_\${now}" --auto-select \${referer|exists:'-H "Referer: *"'}`,
-    invokeConfirm: false,
+    invokeText: `catdl:"\${url}" "\${referer}" "\${title|before:' - '|regexp:"^(.*?)\\.*$"|filter:"_"}"`,
+    invokeConfirm: true,
 
     // m3u8解析器默认参数
     M3u8Thread: 6,
-    M3u8Mp4: false,
+    M3u8Mp4: true,
     M3u8OnlyAudio: false,
     M3u8SkipDecrypt: false,
     M3u8StreamSaver: false,
@@ -147,8 +137,12 @@ G.OptionLists = {
     // 第三方服务地址
     onlineServiceAddress: 0,
     chromeLimitSize: 1.8 * 1024 * 1024 * 1024,
-    blockUrl: [],
+    // 原硬编码 G.damnUrl 抖音屏蔽规则已迁入屏蔽网址列表，可在设置页管理
+    blockUrl: [
+        { url: "https://*.douyin.com/*", state: true },
+    ],
     blockUrlWhite: false,
+    blockUrlPresetVersion: 0, // 屏蔽网址预设迁移版本（内部使用）
     maxLength: G.isMobile ? 999 : 9999,
     sidePanel: false,   // 侧边栏
     deepSearch: false, // 常开深度搜索
@@ -170,7 +164,7 @@ G.OptionLists = {
 
     getHtmlDOM: false,  // 实验项 获取当前网页DOM
 
-    damn: true,    // 强制屏蔽网站开关
+    damn: true,    // 旧版强制屏蔽网站开关（仅用于旧配置迁移兼容，已停用）
 
     iframeFFmpeg: false,    // 潜入在线ffmpeg
     contextMenus: false,    // 右键菜单
@@ -252,6 +246,8 @@ function InitOptions() {
                 items[key] = G.OptionLists[key];
             }
         }
+        // 旧版 G.damnUrl 抖音屏蔽规则一次性迁入屏蔽网址列表
+        ensureBlockUrlPreset(items);
         // Ext的Array转为Map类型 如果是范围 增加min max属性
         items.Ext = new Map(items.Ext.map(item => {
             if (item.operator === undefined) { item.operator = ">="; }
@@ -314,9 +310,8 @@ function InitOptions() {
         // 初始化 G.blockUrlSet
         (typeof isLockUrl == 'function') && chrome.tabs.query({}, function (tabs) {
             for (const tab of tabs) {
-                if (tab.url) {
-                    isLockUrl(tab.url) && G.blockUrlSet.add(tab.id);
-                    isDamnUrl(tab.url) && G.damnUrlSet.add(tab.id);
+                if (tab.url && isLockUrl(tab.url)) {
+                    G.blockUrlSet.add(tab.id);
                 }
             }
         });
@@ -373,6 +368,15 @@ chrome.storage.onChanged.addListener(function (changes, namespace) {
         if (key == "blockUrl") {
             G.blockUrl = newValue.map(item => {
                 return { url: wildcardToRegex(item.url), state: item.state }
+            });
+            // 设置页修改屏蔽网址后，立即更新已打开标签页的屏蔽状态
+            (typeof isLockUrl == 'function') && chrome.tabs.query({}, function (tabs) {
+                G.blockUrlSet.clear();
+                for (const tab of tabs) {
+                    if (tab.url && isLockUrl(tab.url)) {
+                        G.blockUrlSet.add(tab.id);
+                    }
+                }
             });
             continue;
         }
@@ -456,4 +460,36 @@ function wildcardToRegex(urlPattern) {
 
     // 创建正则表达式，确保匹配整个URL
     return new RegExp(`^${regexPattern}$`, 'i'); // 忽略大小写
+}
+
+/**
+ * 将旧版硬编码的抖音屏蔽规则一次性迁入“屏蔽网址”列表
+ * 使用 blockUrlPresetVersion 标记保证用户之后删除/关闭该规则不会被再次添加
+ * @param {Object} items - chrome.storage.sync 配置项
+ */
+function ensureBlockUrlPreset(items) {
+    if (!items || items.blockUrlPresetVersion === 1) { return; }
+    let blockUrl = Array.isArray(items.blockUrl) ? items.blockUrl.slice() : [];
+    // 旧版 damn=false 表示用户主动关闭了强制屏蔽，不再添加抖音规则
+    if (items.damn !== false) {
+        let hasPreset = false;
+        for (const item of blockUrl) {
+            if (!item || typeof item.url !== "string") { continue; }
+            try {
+                if (wildcardToRegex(item.url).test("https://www.douyin.com/")) {
+                    hasPreset = true;
+                    break;
+                }
+            } catch (e) { }
+        }
+        if (!hasPreset) {
+            blockUrl.push({ url: "https://*.douyin.com/*", state: true });
+        }
+    }
+    items.blockUrl = blockUrl;
+    items.blockUrlPresetVersion = 1;
+    chrome.storage.sync.set({
+        blockUrl: blockUrl,
+        blockUrlPresetVersion: 1
+    });
 }

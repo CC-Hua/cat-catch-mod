@@ -97,6 +97,13 @@ chrome.webRequest.onErrorOccurred.addListener(
     }, { urls: ["<all_urls>"] }
 );
 
+// 当前标签页是否被屏蔽网址规则拦截（支持白名单模式）
+function isBlockedTab(tabId) {
+    if (!tabId || tabId <= 0) { return false; }
+    const inList = G.blockUrlSet.has(tabId);
+    return G.blockUrlWhite ? !inList : inList;
+}
+
 function findMedia(data, isRegex = false, filter = false, timer = false) {
     // Service Worker被强行杀死之后重新自我唤醒，等待全局变量初始化完成。
     if (!G || !G.initSyncComplete || !G.initLocalComplete || G.tabId == undefined || cacheData.init) {
@@ -104,10 +111,6 @@ function findMedia(data, isRegex = false, filter = false, timer = false) {
         setTimeout(() => {
             findMedia(data, isRegex, filter, true);
         }, 500);
-        return;
-    }
-
-    if (G.damn && G.damnUrlSet.has(data.tabId)) {
         return;
     }
 
@@ -463,7 +466,7 @@ chrome.runtime.onMessage.addListener(function (Message, sender, sendResponse) {
     }
     // 对tabId的标签 脚本注入或删除
     if (Message.Message == "script") {
-        if (G.damn && G.damnUrlSet.has(Message.tabId)) {
+        if (isBlockedTab(Message.tabId)) {
             return;
         }
         if (!G.scriptList.has(Message.script)) {
@@ -589,8 +592,8 @@ chrome.runtime.onMessage.addListener(function (Message, sender, sendResponse) {
         sendResponse("ok");
         return true;
     }
-    if (Message.Message == "damnUrlHas") {
-        sendResponse(G.damnUrlSet.has(Message.tabId));
+    if (Message.Message == "blockUrlHas") {
+        sendResponse(isBlockedTab(Message.tabId));
         return true;
     }
     if (Message.Message == "closeScript") {
@@ -684,11 +687,6 @@ chrome.tabs.onUpdated.addListener(function (tabId, changeInfo, tab) {
                 G.blockUrlSet.add(tabId);
             }
         }
-
-        G.damnUrlSet.delete(tabId);
-        if (isDamnUrl(changeInfo.url)) {
-            G.damnUrlSet.add(tabId);
-        }
     }
     if (!G.isFirefox && chrome.sidePanel && chrome.sidePanel.setOptions) {
         chrome.sidePanel.setOptions({
@@ -713,11 +711,6 @@ chrome.webNavigation.onCommitted.addListener(function (details) {
         G.blockUrlSet.delete(details.tabId);
         if (isLockUrl(details.url)) {
             G.blockUrlSet.add(details.tabId);
-        }
-
-        G.damnUrlSet.delete(details.tabId);
-        if (isDamnUrl(details.url)) {
-            G.damnUrlSet.add(details.tabId);
         }
     }
 
@@ -777,7 +770,6 @@ chrome.tabs.onRemoved.addListener(function (tabId) {
     });
     if (G.initSyncComplete) {
         G.blockUrlSet.has(tabId) && G.blockUrlSet.delete(tabId);
-        G.damnUrlSet.has(tabId) && G.damnUrlSet.delete(tabId);
     }
 });
 
@@ -1192,8 +1184,7 @@ function clearRedundant() {
         autoDownFlag && (chrome.storage.session ?? chrome.storage.local).set({ featAutoDownTabId: Array.from(G.featAutoDownTabId) });
 
         G.blockUrlSet = new Set([...G.blockUrlSet].filter(x => allTabId.has(x)));
-        G.damnUrlSet = new Set([...G.damnUrlSet].filter(x => allTabId.has(x)));
-
+        
         if (G.requestHeaders.size >= 10240) {
             G.requestHeaders.clear();
         }

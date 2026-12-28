@@ -9,6 +9,7 @@ const $mediaList = $('#mediaList');
 const $current = $("<div></div>");
 const $currentCount = $("#currentTab #quantity");
 let currentCount = 0;
+let isBlockedSite = false;
 // 其他页面
 const $allMediaList = $('#allMediaList');
 const $all = $("<div></div>");
@@ -473,7 +474,7 @@ function AddMedia(data, currentTab = true) {
                     ${data.type ? `<br><b>MIME:</b>  ${data.type}` : ""}
                 </div>
                 <div class="moreButton">
-                    <div id="qrcode"><img src="img/qrcode.png" class="icon qrcode" title="QR Code"/></div>
+                    <div id="qrcode"><img src="img/qrcode.png" class="icon qrcode" title="二维码"/></div>
                     <div id="catDown"><img src="img/cat-down.png" class="icon cat-down" title="${i18n.downloadWithRequestHeader}"/></div>
                     <div id="catDownFFmpeg"><img src="img/send2ffmpeg.svg" class="icon send2ffmpeg" title="${i18n.sendFfmpeg}"/></div>
                     <div><img src="img/invoke.svg" class="icon invoke" title="${i18n.invoke}"/></div>
@@ -1408,8 +1409,8 @@ const interval = setInterval(async function () {
   // 填充数据
   chrome.runtime.sendMessage(chrome.runtime.id, { Message: "getData", tabId: G.tabId }, function (data) {
     if (!data || data === "OK") {
-      $tips.html(i18n.noData);
-      $tips.attr("data-i18n", "noData");
+      $tips.html(isBlockedSite ? i18n("isBlockedSite") : i18n.noData);
+      $tips.attr("data-i18n", isBlockedSite ? "isBlockedSite" : "noData");
       return;
     }
     currentCount = data.length;
@@ -1577,9 +1578,11 @@ const interval = setInterval(async function () {
   });
 
   // 是否屏蔽网站
-  chrome.runtime.sendMessage(chrome.runtime.id, { Message: "damnUrlHas" }, function (response) {
-    if (response && G.damn) {
-      $tips.html(i18n("isBlockedSite"));
+  chrome.runtime.sendMessage(chrome.runtime.id, { Message: "blockUrlHas", tabId: G.tabId }, function (response) {
+    if (response) {
+      isBlockedSite = true;
+      $tips.html(i18n("isBlockedSite")).show();
+      $tips.attr("data-i18n", "isBlockedSite");
     }
   });
 }, 0);
@@ -1696,7 +1699,7 @@ function Tips(text, delay = 200) {
 */
 function UItoggle() {
   const size = getData().size;
-  size > 0 ? $tips.hide() : $tips.show().html(i18n.noData);
+  size > 0 ? $tips.hide() : $tips.show().html(isBlockedSite ? i18n("isBlockedSite") : i18n.noData);
   $currentCount.text(currentCount ? `[${currentCount}]` : "");
   $allCount.text(allCount ? `[${allCount}]` : "");
   const id = $('.TabShow').attr("id");
