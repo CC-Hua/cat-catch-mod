@@ -54,19 +54,6 @@
     $status.toggleClass("err", !!isError);
   }
 
-  function setOpen(open) {
-    $panel.toggleClass("hide", !open);
-    $btn.toggleClass("Active", open);
-    $("body").toggleClass("lp-open", open);
-    if (open) {
-      setTimeout(function () { $input.trigger("focus"); }, 0);
-    }
-  }
-
-  function isPanelOpen() {
-    return !$panel.hasClass("hide");
-  }
-
   function cleanUrl(raw) {
     let url = String(raw || "").trim();
     if (!url) { return ""; }
@@ -826,11 +813,13 @@
 
   function bindUI() {
     if (!$btn.length || !$panel.length) { return; }
+    // 链接解析已并入顶部标签栏：标签切换由 popup.js 统一处理，这里只负责聚焦输入框
     $btn.on("click", function () {
-      setOpen(!isPanelOpen());
+      setTimeout(function () { $input.trigger("focus"); }, 0);
     });
+    // 关闭按钮回到当前页面标签
     $close.on("click", function () {
-      setOpen(false);
+      $("#currentTab").trigger("click");
     });
     $paste.on("click", async function () {
       try {

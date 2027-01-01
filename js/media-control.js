@@ -194,27 +194,56 @@
         getVideoState(true);
     });
 
+    // 倍速归一化：保留 1 位小数，并限制在 0.1 ~ 16 之间
+    function normalizePlaybackRate(value) {
+        let speed = parseFloat(value);
+        if (!isFinite(speed)) speed = parseFloat(G.playbackRate) || 2;
+        speed = Math.min(16, Math.max(0.1, parseFloat(speed.toFixed(1))));
+        return speed;
+    }
+
+    // 应用倍速：更新输入框、保存默认倍速，并同步到当前选中的媒体
+    let playbackRateTimeout;
+    function applyPlaybackRate(speed, delay) {
+        $("#playbackRate").val(speed);
+        clearTimeout(playbackRateTimeout);
+        playbackRateTimeout = setTimeout(() => {
+            chrome.storage.sync.set({ playbackRate: speed });
+            if (_tabId >= 0 && _index >= 0) {
+                chrome.tabs.sendMessage(_tabId, { Message: "speed", speed, index: _index });
+            }
+        }, typeof delay === "number" ? delay : 0);
+    }
+
     // 倍速滚轮调节
-    let wheelPlaybackRateTimeout;
     $("#playbackRate").on("wheel", function (event) {
         $(this).blur();
         let speed = parseFloat($(this).val());
         speed = event.originalEvent.wheelDelta < 0 ? speed - 0.1 : speed + 0.1;
-        speed = parseFloat(speed.toFixed(1));
-        if (speed < 0.1 || speed > 16) return false;
-        $(this).val(speed);
-        clearTimeout(wheelPlaybackRateTimeout);
-        wheelPlaybackRateTimeout = setTimeout(() => {
-            chrome.storage.sync.set({ playbackRate: speed });
-            chrome.tabs.sendMessage(_tabId, { Message: "speed", speed, index: _index });
-        }, 200);
+        speed = normalizePlaybackRate(speed);
+        applyPlaybackRate(speed, 200);
         return false;
+    });
+
+    // 倍速上下按钮 / 直接输入调节（原生 step 已设为 0.1）
+    $("#playbackRate").on("change", function () {
+        const speed = normalizePlaybackRate($(this).val());
+        applyPlaybackRate(speed, 0);
+    });
+
+    // 输入非法值或按回车时统一归一化并应用
+    $("#playbackRate").on("blur", function () {
+        const speed = normalizePlaybackRate($(this).val());
+        if (parseFloat($(this).val()) !== speed) {
+            applyPlaybackRate(speed, 0);
+        }
     });
 
     // 倍速按钮
     $("#speed").click(function () {
         if (_index < 0 || _tabId < 0) return;
-        const speed = parseFloat($("#playbackRate").val());
+        const speed = normalizePlaybackRate($("#playbackRate").val());
+        $("#playbackRate").val(speed);
         chrome.storage.sync.set({ playbackRate: speed });
         chrome.tabs.sendMessage(_tabId, { Message: "speed", speed: $(this).data("switch") === "speed" ? speed : 1, index: _index });
     });

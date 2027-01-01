@@ -662,8 +662,7 @@
             ext == "mpd" ||
             ext == "mp4" ||
             ext == "mp3" ||
-            ext == "flv" ||
-            ext == "key"
+            ext == "flv"
         ) { return ext; }
         return false;
     }

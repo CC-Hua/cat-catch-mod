@@ -552,6 +552,11 @@ chrome.runtime.onMessage.addListener(function (Message, sender, sendResponse) {
     }
     // 从 content-script 或 catch-script 传来的媒体url
     if (Message.Message == "addMedia") {
+        // 深度搜索等脚本可能把 HLS 加密密钥（.key）误当成普通媒体；密钥不走媒体列表。
+        if (String(Message.extraExt || "").toLowerCase() === "key") {
+            sendResponse("ok");
+            return true;
+        }
         chrome.tabs.query({}, function (tabs) {
             for (let item of tabs) {
                 if (item.url == Message.href) {

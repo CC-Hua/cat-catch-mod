@@ -79,7 +79,7 @@ G.OptionLists = {
     m3u8dlArg: `"\${url}" --save-dir "E:\\Program Files\\M3U8\\output" --save-name "\${title|before:' - ',true|regexp:"^(.*?)\\.*$"|filter:"_"}" \${referer|exists:'-H "Referer:*"'} --del-after-done --no-log --download-retry-count 15 --check-segments-count false`,
     m3u8dlConfirm: true, // 点击下载后是否提示 确认参数
 
-    playbackRate: 2.1,    // 默认播放倍率
+    playbackRate: 2,    // 默认播放倍率
 
     // 复制
     copyM3U8: `\${title|before:' - ',true|regexp:"^(.*?)\\.*$"|filter:"_"},\${url}`,

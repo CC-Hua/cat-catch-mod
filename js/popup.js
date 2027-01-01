@@ -150,12 +150,8 @@ function renderConfirmStructured(confirm, rawText) {
     input.value = part.text;
     input.setAttribute("aria-label", "参数内容");
     input.addEventListener("input", function () {
-      if (document.activeElement !== input) { row.hidden = input.value === ""; }
+      // 用户清空已展开的参数栏时保持该栏可见，避免失焦后行高塌陷导致确认按钮位移、点击丢失
       syncConfirmRawFromRows(bar);
-      fitConfirmTextarea(confirm);
-    });
-    input.addEventListener("blur", function () {
-      row.hidden = input.value === "";
       fitConfirmTextarea(confirm);
     });
     row.appendChild(input);
@@ -726,12 +722,13 @@ function AddMedia(data, currentTab = true) {
           confirm.find("#confirm").click(function () {
             const textarea = getConfirmText(confirm);
             const url = 'm3u8dl:' + (G.m3u8dl == 1 ? Base64.encode(textarea) : textarea);
-            $('.confirmBar').remove();
             if (G.isFirefox) {
               window.location.href = url;
+              confirm.remove();
               return false;
             }
             chrome.tabs.update({ url: url });
+            confirm.remove();
             return false;
           });
           confirm.find("#close").click(function () {
@@ -784,12 +781,13 @@ function AddMedia(data, currentTab = true) {
       const confirm = createConfirmBar(url);
       confirm.find("#confirm").click(function () {
         const url = getConfirmText(confirm);
-        $('.confirmBar').remove();
         if (G.isFirefox) {
           window.location.href = url;
+          confirm.remove();
           return false;
         }
         chrome.tabs.update({ url: url });
+        confirm.remove();
         return false;
       });
       confirm.find("#close").click(function () {
