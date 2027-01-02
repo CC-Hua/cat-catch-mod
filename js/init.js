@@ -122,7 +122,7 @@ G.OptionLists = {
 
     // 远程调用
     invoke: false,
-    invokeText: `catdl:"\${url}" "\${referer}" "\${title|before:' - '|regexp:"^(.*?)\\.*$"|filter:"_"}"`,
+    invokeText: `catdl:"\${url}" "\${referer}" "\${title|before:' - ',true|regexp:"^(.*?)\\.*$"|filter:"_"}"`,
     invokeConfirm: true,
 
     // m3u8解析器默认参数
@@ -163,6 +163,7 @@ G.OptionLists = {
     mqttDataFormat: "",
 
     getHtmlDOM: false,  // 实验项 获取当前网页DOM
+    autoVideoTitle: true,  // 测试版：调用/保存时自动识别每个视频自己的标题（失败回退原网页标题）
 
     damn: true,    // 旧版强制屏蔽网站开关（仅用于旧配置迁移兼容，已停用）
 

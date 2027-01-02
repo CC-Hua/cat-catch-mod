@@ -2,7 +2,7 @@
 
 基于 [xifangczy/cat-catch](https://github.com/xifangczy/cat-catch) **2.7.4** 修改的非官方自用版，按 GPL-3.0 发布。原项目版权归原作者所有；本仓库只包含改版源码和更新配置。
 
-- 当前版本：`2.7.4.10`（展示名 `2.7.4-10`）
+- 当前版本：`2.7.4.11`（展示名 `2.7.4-11`）
 - 更新详情：[GitHub Releases](https://github.com/CC-Hua/cat-catch-mod/releases)
 - 扩展名称：猫抓自用版
 - 许可证：GPL-3.0，见 [LICENSE](LICENSE)
@@ -25,6 +25,10 @@
 - 深度搜索不再把 `.key` 加密密钥当作普通媒体卡片，后台 `addMedia` 入口同步过滤。
 - 新增 `js/msg-guard.js`：统一包裹 `sendMessage`，读掉 `lastError`、给 Promise 补 `catch`，消除扩展重载后 "Receiving end does not exist" 的报错噪声。
 - 「更多功能」→「功能入口」6 个按钮一行排布；`homepage_url` 指向本仓库。
+
+- 视频标题按页面视频分别识别：同一页多个视频各用自身标题，单视频页优先使用网页标题（异常域名标题自动回退视频标题）。
+- “其他页面”与调用/下载使用对应标签页的视频标题；`catdl` 默认标题规则为 `before:' - ',true`，模板新增 `pageTitle` / `videoTitle`。
+- 未播放或未产生网络请求的页面会从 DOM、播放器配置、内联脚本和 JSON-LD 兜底提取媒体候选；跨域 Referer 按浏览器 `strict-origin-when-cross-origin` 规则生成。
 
 ## 目录
 

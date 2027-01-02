@@ -82,6 +82,8 @@ class Template {
             initiator: data.requestHeaders?.referer ? data.requestHeaders.referer : data.initiator,
             webUrl: data.webUrl ?? "",
             title: data._title || data.title || "NULL",
+            pageTitle: data._pageTitle || data.title || "NULL",
+            videoTitle: data._videoTitle || "",
             pageDOM: data.pageDOM,
             cookie: data.cookie ?? "",
             tabId: data.tabId ?? 0,
@@ -105,6 +107,8 @@ class Template {
             clipboard: data.clipboard ?? ""
         };
         trimData.title = trimData.title.replace(/[/\\]/g, "_");
+        trimData.pageTitle = trimData.pageTitle.replace(/[/\\]/g, "_");
+        trimData.videoTitle = trimData.videoTitle.replace(/[/\\]/g, "_");
         const _data = { ...data, ...trimData };
 
         const ast = this._parse(text);

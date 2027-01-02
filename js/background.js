@@ -42,6 +42,8 @@ G.blackList = new Set();    // 正则屏蔽资源列表
 // popup 合并同内容线路后实际展示的数量。key=tabId，value={raw, number}，
 // raw 是该标签缓存里的原始资源条数；原始条数变化时自动失效，避免角标长期偏小。
 G.badgeVisible = new Map();
+// 测试版：页面 DOM/内联脚本解析出的媒体候选数量（尚未发出网络请求时用于显示角标）
+G.pageMediaCount = new Map();
 
 /**
  *  定时任务
@@ -213,6 +215,7 @@ function findMedia(data, isRegex = false, filter = false, timer = false) {
     if (cacheData[data.tabId].length > G.maxLength) {
         cacheData[data.tabId] = [];
         G.badgeVisible.delete(data.tabId);
+        G.pageMediaCount.delete(data.tabId);
         (chrome.storage.session ?? chrome.storage.local).set({ MediaData: cacheData });
         return;
     }
@@ -384,6 +387,22 @@ chrome.runtime.onMessage.addListener(function (Message, sender, sendResponse) {
         sendResponse("ok");
         return true;
     }
+    // 测试版：页面还没发出网络请求时，接收内容脚本上报的 DOM/脚本媒体候选数量来显示角标
+    if (Message.Message == "autoPageMediaCount") {
+        const tabId = (sender && sender.tab && sender.tab.id) ? sender.tab.id : Message.tabId;
+        const count = Number(Message.count);
+        if (tabId && tabId > 0 && Number.isFinite(count) && count >= 0) {
+            if (count > 0) {
+                G.pageMediaCount.set(tabId, Math.floor(count));
+            } else {
+                G.pageMediaCount.delete(tabId);
+            }
+            G.badgeVisible.delete(tabId);
+            SetIcon({ number: badgeNumberFor(tabId), tabId: tabId });
+        }
+        sendResponse("ok");
+        return true;
+    }
     /**
      * 设置扩展图标数字
      * 提供 type 删除标签为 tabId 的数字
@@ -528,6 +547,7 @@ chrome.runtime.onMessage.addListener(function (Message, sender, sendResponse) {
         if (Message.type) {
             delete cacheData[Message.tabId];
             G.badgeVisible.delete(Message.tabId);
+            G.pageMediaCount.delete(Message.tabId);
             (chrome.storage.session ?? chrome.storage.local).set({ MediaData: cacheData });
             clearRedundant();
             sendResponse("OK");
@@ -538,6 +558,7 @@ chrome.runtime.onMessage.addListener(function (Message, sender, sendResponse) {
             if (item == Message.tabId) { continue; }
             delete cacheData[item];
             G.badgeVisible.delete(Number.isNaN(Number(item)) ? item : Number(item));
+            G.pageMediaCount.delete(Number.isNaN(Number(item)) ? item : Number(item));
         }
         (chrome.storage.session ?? chrome.storage.local).set({ MediaData: cacheData });
         clearRedundant();
@@ -679,6 +700,7 @@ chrome.tabs.onUpdated.addListener(function (tabId, changeInfo, tab) {
             if (!alarm) {
                 delete cacheData[tabId];
                 G.badgeVisible.delete(tabId);
+                G.pageMediaCount.delete(tabId);
                 SetIcon({ tabId: tabId });
                 chrome.alarms.create("save", { when: Date.now() + 1000 });
             }
@@ -720,12 +742,17 @@ chrome.webNavigation.onCommitted.addListener(function (details) {
     }
 
     // 刷新清理角标数
+    if (details.frameId == 0) {
+        G.pageMediaCount.delete(details.tabId);
+    }
     if (details.frameId == 0 && (!['auto_subframe', 'manual_subframe', 'form_submit'].includes(details.transitionType)) && G.autoClearMode == 1) {
         delete cacheData[details.tabId];
         G.badgeVisible.delete(details.tabId);
         G.urlMap.delete(details.tabId);
         (chrome.storage.session ?? chrome.storage.local).set({ MediaData: cacheData });
         SetIcon({ tabId: details.tabId });
+    } else if (details.frameId == 0) {
+        SetIcon({ number: badgeNumberFor(details.tabId), tabId: details.tabId });
     }
 
     // chrome内核版本 102 以下不支持 chrome.scripting.executeScript API
@@ -770,6 +797,7 @@ chrome.webNavigation.onCommitted.addListener(function (details) {
 chrome.tabs.onRemoved.addListener(function (tabId) {
     // 清理缓存数据
     G.badgeVisible.delete(tabId);
+    G.pageMediaCount.delete(tabId);
     chrome.alarms.get("nowClear", function (alarm) {
         !alarm && chrome.alarms.create("nowClear", { when: Date.now() + 1000 });
     });
@@ -796,6 +824,7 @@ const runCommands = (command, data) => {
     } else if (command == "clear") {
         delete cacheData[G.tabId];
         G.badgeVisible.delete(G.tabId);
+        G.pageMediaCount.delete(G.tabId);
         (chrome.storage.session ?? chrome.storage.local).set({ MediaData: cacheData });
         clearRedundant();
         SetIcon({ tabId: G.tabId });
@@ -1067,7 +1096,10 @@ function badgeNumberFor(tabId) {
     const raw = cacheData[tabId]?.length ?? 0;
     const visible = G.badgeVisible?.get(tabId);
     if (visible && visible.raw === raw) { return visible.number; }
-    return estimateBadgeNumber(tabId);
+    // 还没抓到网络请求（例如播放器 preload=none）时，使用页面 DOM/脚本解析到的候选数
+    const netNumber = estimateBadgeNumber(tabId);
+    const pageNumber = G.pageMediaCount?.get(tabId) ?? 0;
+    return Math.max(netNumber, pageNumber);
 }
 
 //设置扩展图标
@@ -1130,6 +1162,9 @@ function clearRedundant() {
             // 清理已关闭标签的角标覆盖值
             G.badgeVisible.forEach((_, tabId) => {
                 !allTabId.has(tabId) && G.badgeVisible.delete(tabId);
+            });
+            G.pageMediaCount.forEach((_, tabId) => {
+                !allTabId.has(tabId) && G.pageMediaCount.delete(tabId);
             });
             // 清理 缓存数据
             let cacheDataFlag = false;

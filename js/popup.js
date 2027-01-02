@@ -69,15 +69,45 @@ function parseConfirmText(rawText) {
   return { parts: parts, hasQuotes: hasQuotes };
 }
 
+// 用隐藏副本测量多行文本高度，避免把正在编辑的输入框瞬间压扁导致整页高度抖动
+function measureConfirmTextareaHeight(ta, maxHeight) {
+  const rect = ta.getBoundingClientRect();
+  const computed = window.getComputedStyle(ta);
+  const minHeight = parseFloat(computed.minHeight) || 0;
+  const clone = ta.cloneNode(false);
+  clone.removeAttribute("id");
+  clone.removeAttribute("aria-label");
+  clone.tabIndex = -1;
+  clone.setAttribute("aria-hidden", "true");
+  clone.rows = 1;
+  clone.style.position = "absolute";
+  clone.style.left = "-9999px";
+  clone.style.top = "0";
+  clone.style.visibility = "hidden";
+  clone.style.pointerEvents = "none";
+  clone.style.flex = "0 0 auto";
+  clone.style.width = rect.width + "px";
+  clone.style.height = "auto";
+  clone.style.minHeight = "0";
+  clone.style.maxHeight = maxHeight + "px";
+  clone.style.overflow = "hidden";
+  clone.value = ta.value;
+  (ta.parentNode || document.body).appendChild(clone);
+  const contentHeight = clone.scrollHeight;
+  clone.remove();
+  return Math.max(contentHeight, minHeight) + 2;
+}
+
 function fitSingleConfirmTextarea(ta) {
   if (!ta || ta.hidden || ta.offsetParent === null) { return; }
+  const prevWindowX = window.scrollX;
+  const prevWindowY = window.scrollY;
   const prevScrollTop = ta.scrollTop;
   const atBottom = prevScrollTop + ta.clientHeight >= ta.scrollHeight - 4;
   const caretAtEnd = ta.selectionStart >= ta.value.length - 1 && ta.selectionEnd >= ta.value.length - 1;
   const maxHeight = parseFloat(window.getComputedStyle(ta).maxHeight) || 240;
-  ta.style.height = "0px";
-  // +2 吸收行高取整误差，避免最后一行被压掉半截
-  const needed = ta.scrollHeight + 2;
+  // 不修改当前 textarea 的高度来测量，避免文档瞬时变矮触发滚动位置被夹紧
+  const needed = measureConfirmTextareaHeight(ta, maxHeight);
   ta.style.height = Math.min(needed, maxHeight) + "px";
   const scrollable = needed > maxHeight + 1;
   ta.style.overflowY = scrollable ? "auto" : "hidden";
@@ -86,6 +116,9 @@ function fitSingleConfirmTextarea(ta) {
     ta.scrollTop = (atBottom || caretAtEnd) ? ta.scrollHeight : prevScrollTop;
   } else {
     ta.scrollTop = 0;
+  }
+  if (window.scrollX !== prevWindowX || window.scrollY !== prevWindowY) {
+    window.scrollTo(prevWindowX, prevWindowY);
   }
 }
 
@@ -173,12 +206,17 @@ function fitConfirmTextarea(confirm) {
   const args = bar.querySelector(".confirmArgs");
   const rawTa = bar.querySelector(".confirmRaw");
   if (!rawTa) { return; }
+  const prevWindowX = window.scrollX;
+  const prevWindowY = window.scrollY;
   if (!rawTa._ccFitBound) {
     rawTa._ccFitBound = true;
     rawTa.addEventListener("input", function () { fitConfirmTextarea(confirm); });
   }
   if (bar.classList.contains("confirmNoQuote") || !rawTa.hidden) {
     fitSingleConfirmTextarea(rawTa);
+    if (window.scrollX !== prevWindowX || window.scrollY !== prevWindowY) {
+      window.scrollTo(prevWindowX, prevWindowY);
+    }
     return;
   }
   if (!args || args.hidden) { return; }
@@ -191,7 +229,8 @@ function fitConfirmTextarea(confirm) {
   });
   const prevScrollTop = args.scrollTop;
   const maxHeight = 240;
-  args.style.height = "0px";
+  // 用 auto 直接按内容高度布局，禁止先压成 0px：高度瞬间塌陷会让滚动位置被夹紧或触发浏览器自动滚动
+  args.style.height = "auto";
   const needed = args.scrollHeight + 2;
   args.style.height = Math.min(needed, maxHeight) + "px";
   const scrollable = needed > maxHeight + 1;
@@ -200,6 +239,9 @@ function fitConfirmTextarea(confirm) {
     args.scrollTop = prevScrollTop;
   } else {
     args.scrollTop = 0;
+  }
+  if (window.scrollX !== prevWindowX || window.scrollY !== prevWindowY) {
+    window.scrollTo(prevWindowX, prevWindowY);
   }
 }
 
@@ -367,6 +409,7 @@ function showPreviewBlocked(data, preview, mediaInfo) {
 }
 function AddMedia(data, currentTab = true) {
   data._title = data.title;
+  data._pageTitle = data.title;
   data.title = stringModify(data.title);
   //文件名
   data.name = isEmpty(data.name) ? data.title + '.' + data.ext : decodeURIComponent(stringModify(data.name));
@@ -674,10 +717,12 @@ function AddMedia(data, currentTab = true) {
   });
   // 猫抓下载器 下载
   data.html.find("#catDown").click(async function () {
+    await autoTitleResolveForData(data, true);
     await getClipboardText(data);
     catDownload(data);
   });
   data.html.find("#catDownFFmpeg").click(async function () {
+    await autoTitleResolveForData(data, true);
     await getClipboardText(data);
     catDownload(data, { ffmpeg: "addFile" });
   });
@@ -705,6 +750,7 @@ function AddMedia(data, currentTab = true) {
   // 下载
   data.html.find('#download').click(async function (event) {
     event.stopPropagation();
+    await autoTitleResolveForData(data, true);
     await getClipboardText(data);
     if (G.m3u8dl && (isM3U8(data) || isMPD(data))) {
       if (!data.url.startsWith("blob:")) {
@@ -772,6 +818,7 @@ function AddMedia(data, currentTab = true) {
   // 调用
   data.html.find('.invoke').click(async function (event) {
     event.stopPropagation();
+    await autoTitleResolveForData(data, true);
     await getClipboardText(data);
     const url = templates(G.invokeText, data);
 
@@ -1040,23 +1087,28 @@ $(".Tabs .TabButton").click(function () {
   $("#filter, #unfold").hide();
   $("#features").hide();
 });
-// 其他页面
+  // 其他页面
 $('#allTab').click(function () {
   !allCount && chrome.runtime.sendMessage(chrome.runtime.id, { Message: "getAllData" }, function (data) {
     if (!data) { return; }
+    const allItems = [];
     for (let key in data) {
-      if (key == G.tabId) { continue; }
+      if (key == G.tabId || !Array.isArray(data[key])) { continue; }
       allCount += data[key].length;
       for (let i = 0; i < data[key].length; i++) {
-        $all[G.reverse ? 'prepend' : 'append'](AddMedia(data[key][i], false));
+        const item = data[key][i];
+        allItems.push(item);
+        $all[G.reverse ? 'prepend' : 'append'](AddMedia(item, false));
       }
     }
     allCount && $allMediaList.append($all);
     UItoggle();
+    // 测试版：其他页面的卡片同样按各自标签页的 DOM 标题记录套用标题规则
+    if (allItems.length) { autoTitleResolveBatch(allItems, true); }
   });
 });
 // 下载选中文件
-$('#DownFile').click(function () {
+$('#DownFile').click(async function () {
   const [checkedData, maxSize] = getCheckedData();
   if (!checkedData.length) {
     return;
@@ -1064,6 +1116,7 @@ $('#DownFile').click(function () {
   if (checkedData.length >= 10 && !confirm(i18n("confirmDownload", [checkedData.length]))) {
     return;
   }
+  await autoTitleResolveBatch(checkedData);
   if (G.enableAria2Rpc) {
     Tips(i18n.hasSent, 2000);
     checkedData.forEach(function (data) {
@@ -1108,6 +1161,7 @@ $('#DownFile').click(function () {
 // 合并下载
 $mergeDown.click(async function () {
   const [checkedData, maxSize] = getCheckedData();
+  await autoTitleResolveBatch(checkedData);
   // for (let data of checkedData) {
   //   await getClipboardText(data);
   // }
@@ -1409,6 +1463,7 @@ const interval = setInterval(async function () {
     if (!data || data === "OK") {
       $tips.html(isBlockedSite ? i18n("isBlockedSite") : i18n.noData);
       $tips.attr("data-i18n", isBlockedSite ? "isBlockedSite" : "noData");
+      autoMergePageMediaCandidates();
       return;
     }
     currentCount = data.length;
@@ -1496,6 +1551,9 @@ const interval = setInterval(async function () {
     UItoggle();
     // B 站 DASH 分片会先隐藏，这里统一换成一条可播放的 MP4
     typeof window.vdhBiliAggregate === "function" && window.vdhBiliAggregate();
+    // 测试版：异步识别当前页面各视频自己的标题（仅用于调用/保存文件名，识别失败保留原网页标题）
+    autoTitleResolveCurrentTab();
+    autoMergePageMediaCandidates();
   });
   // 监听资源数据
   chrome.runtime.onMessage.addListener(function (Message, sender, sendResponse) {
@@ -1508,8 +1566,29 @@ const interval = setInterval(async function () {
         sendResponse("OK");
         return true;
       }
-      const html = AddMedia(Message.data, isCurrentTab);
+      // DOM 兜底条目已存在时，用真正抓包到的信息补全并去重，避免出现两张同地址卡片
       if (isCurrentTab) {
+        const existingPageMedia = typeof autoFindPageMediaByUrl === "function" ? autoFindPageMediaByUrl(Message.data.url) : null;
+        if (existingPageMedia && existingPageMedia._fromPageMedia) {
+          if (Message.data.requestHeaders) { existingPageMedia.requestHeaders = Message.data.requestHeaders; }
+          if (Message.data.cookie) { existingPageMedia.cookie = Message.data.cookie; }
+          if (Message.data.type) { existingPageMedia.type = Message.data.type; }
+          if (Message.data.size) {
+            existingPageMedia._size = Message.data.size;
+            existingPageMedia.size = byteToSize(Message.data.size);
+            try { existingPageMedia.html.find(".size").text(existingPageMedia.size).removeClass("hide"); } catch (e) { /* ignore */ }
+          }
+          autoTitleResolveForData(existingPageMedia, false);
+          sendResponse("OK");
+          return true;
+        }
+      }
+      const html = AddMedia(Message.data, isCurrentTab);
+      if (!isCurrentTab) {
+        autoTitleResolveForData(Message.data, false);
+      }
+      if (isCurrentTab) {
+        autoTitleResolveForData(Message.data, false);
         !currentCount && $mediaList.append($current);
         currentCount = typeof window.vdhVisibleCount === "function" ? window.vdhVisibleCount() : currentCount + 1;
         $current[G.reverse ? 'prepend' : 'append'](html);
@@ -1752,6 +1831,391 @@ function getCheckedData() {
   });
   return [checkedData, maxSize];
 }
+/* ---------- 视频标题自动识别（猫抓测试版） ---------- */
+// 从页面收集到的记录：{ urls: [媒体地址...], title: 视频标题, source, priority }
+let autoTitleRecords = [];
+let autoTitleRecordsTime = 0;
+let autoTitleRecordPromise = null;
+
+function autoTitleParseUrl(u) {
+  try {
+    const url = new URL(u, location.href);
+    const pathname = url.pathname.replace(/\/{2,}/g, "/");
+    let filename = "";
+    try { filename = decodeURIComponent(pathname.split("/").pop() || ""); } catch (e) { filename = pathname.split("/").pop() || ""; }
+    let href = url.href;
+    if (url.origin && url.origin !== "null") { href = url.origin + pathname + url.search; }
+    return { href: href, pathname: pathname, filename: filename };
+  } catch (e) {
+    return null;
+  }
+}
+
+function autoTitleUrlKey(u) {
+  const p = autoTitleParseUrl(u);
+  return p ? p.href : String(u || "");
+}
+
+function autoTitleIsGenericFilename(name) {
+  if (!name || name.length < 8) { return true; }
+  return /^(index|playlist|master|main|media|video|stream|out|source|manifest|chunklist)[^/]*\.(m3u8|mpd|mp4|ts)$/i.test(name);
+}
+
+function autoTitleUrlScore(resourceUrl, recordUrl) {
+  const a = autoTitleParseUrl(resourceUrl);
+  const b = autoTitleParseUrl(recordUrl);
+  if (!a || !b) { return 0; }
+  if (a.href === b.href) { return 100; }
+  if (a.pathname === b.pathname) { return 95; }
+  const genericA = autoTitleIsGenericFilename(a.filename);
+  const genericB = autoTitleIsGenericFilename(b.filename);
+  if (!genericA && a.filename === b.filename) {
+    return 85;
+  }
+  // 同一目录下的通用文件名（index.m3u8 / playlist.m3u8 等）按目录匹配
+  if (genericA || genericB) {
+    const dirA = a.pathname.slice(0, a.pathname.lastIndexOf("/") + 1);
+    const dirB = b.pathname.slice(0, b.pathname.lastIndexOf("/") + 1);
+    if (dirA && dirA === dirB && dirA.length > 8) { return 70; }
+  }
+  if (a.href.indexOf(b.href) >= 0 || b.href.indexOf(a.href) >= 0) { return 80; }
+  // blob: 地址可能是播放器 script 里生成的，无法通过文件名匹配，交给其他记录或回退
+  return 0;
+}
+
+function autoTitleFindForDataWithRecords(data, records) {
+  if (!data || !data.url || !records || !records.length) { return ""; }
+  const pageTitle = data._pageTitle || "";
+  let best = { score: 0, title: "" };
+  for (let i = 0; i < records.length; i++) {
+    const rec = records[i];
+    if (!rec || !rec.title || !rec.urls || !rec.urls.length) { continue; }
+    let bestUrlScore = 0;
+    for (let j = 0; j < rec.urls.length; j++) {
+      const s = autoTitleUrlScore(data.url, rec.urls[j]);
+      if (s > bestUrlScore) { bestUrlScore = s; }
+    }
+    if (!bestUrlScore) { continue; }
+    let score = bestUrlScore + (rec.priority || 0);
+    if (rec.title === pageTitle) { score -= 30; }
+    if (score > best.score) {
+      best = { score: score, title: rec.title };
+    }
+  }
+  return best.score > 0 ? best.title : "";
+}
+
+function autoTitleFindForData(data) {
+  return autoTitleFindForDataWithRecords(data, autoTitleRecords);
+}
+
+function autoTitleWithTimeout(promise, ms, fallback) {
+  return new Promise(function (resolve) {
+    let done = false;
+    const finish = function (value) {
+      if (done) { return; }
+      done = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(function () { finish(fallback); }, ms);
+    promise.then(function (value) { finish(value); }, function () { finish(fallback); });
+  });
+}
+
+function autoTitleGetFrameIds(tabId) {
+  tabId = tabId || G.tabId;
+  return new Promise(function (resolve) {
+    if (!tabId) { resolve([0]); return; }
+    try {
+      chrome.webNavigation.getAllFrames({ tabId: tabId }, function (frames) {
+        if (chrome.runtime.lastError || !frames || !frames.length) { resolve([0]); return; }
+        resolve(frames.map(function (f) { return f.frameId; }));
+      });
+    } catch (e) {
+      resolve([0]);
+    }
+  });
+}
+
+function autoTitleRequestFrame(tabId, frameId, message) {
+  return new Promise(function (resolve) {
+    if (!tabId) { resolve([]); return; }
+    try {
+      chrome.tabs.sendMessage(tabId, message || { Message: "autoVideoTitles" }, { frameId: frameId }, function (res) {
+        if (chrome.runtime.lastError) { resolve([]); return; }
+        resolve(Array.isArray(res) ? res : []);
+      });
+    } catch (e) {
+      resolve([]);
+    }
+  });
+}
+
+async function autoTitleFetchRecordsForTab(tabId) {
+  const frameIds = await autoTitleWithTimeout(autoTitleGetFrameIds(tabId), 800, [0]);
+  const lists = await Promise.all(frameIds.map(function (fid) {
+    return autoTitleWithTimeout(autoTitleRequestFrame(tabId, fid), 1000, []);
+  }));
+  let records = [];
+  lists.forEach(function (list) {
+    if (list && list.length) { records = records.concat(list); }
+  });
+  return records;
+}
+
+// 实时读取页面各 frame 的视频标题记录（短时间内复用，避免连续点击重复扫描）
+function autoTitleRefreshRecords(force) {
+  if (!G.autoVideoTitle || !G.tabId) { return Promise.resolve([]); }
+  const now = Date.now();
+  if (!force && autoTitleRecords.length && now - autoTitleRecordsTime < 800) {
+    return Promise.resolve(autoTitleRecords);
+  }
+  if (autoTitleRecordPromise) { return autoTitleRecordPromise; }
+  autoTitleRecordPromise = (async function () {
+    const records = await autoTitleFetchRecordsForTab(G.tabId);
+    autoTitleRecords = records;
+    autoTitleRecordsTime = Date.now();
+    return records;
+  })();
+  return autoTitleRecordPromise.then(function (records) {
+    autoTitleRecordPromise = null;
+    return records;
+  }, function () {
+    autoTitleRecordPromise = null;
+    return autoTitleRecords;
+  });
+}
+
+// 其他页面：按 tabId 读取对应标签页内容脚本的标题记录并缓存
+const autoTitleOtherRecords = new Map();
+function autoTitleRefreshRecordsForTab(tabId, force) {
+  if (!tabId || String(tabId) === String(G.tabId)) {
+    return autoTitleRefreshRecords(force);
+  }
+  if (!G.autoVideoTitle) { return Promise.resolve([]); }
+  const now = Date.now();
+  const entry = autoTitleOtherRecords.get(tabId);
+  if (!force && entry && entry.records.length && now - entry.time < 800) {
+    return Promise.resolve(entry.records);
+  }
+  if (entry && entry.promise) { return entry.promise; }
+  const prevRecords = entry ? entry.records : [];
+  const promise = autoTitleFetchRecordsForTab(tabId).then(function (records) {
+    autoTitleOtherRecords.set(tabId, { records: records, time: Date.now(), promise: null });
+    return records;
+  }, function () {
+    return prevRecords;
+  });
+  autoTitleOtherRecords.set(tabId, { records: prevRecords, time: entry ? entry.time : 0, promise: promise });
+  return promise;
+}
+
+function autoTitleDataTabId(data) {
+  let tabId = data && data.tabId;
+  if (tabId === undefined || tabId === null || tabId === "" || Number(tabId) === -1) { tabId = G.tabId; }
+  return tabId;
+}
+
+function autoTitleApply(data, title) {
+  if (!data || !title) { return; }
+  data._videoTitle = title;
+  data._title = title; // 模板里的 ${title} 使用视频自己的标题
+  try {
+    if (data.html && data.html.find) {
+      const shown = title + (data.ext ? "." + data.ext : "");
+      data.html.find(".name").text(shown);
+    }
+  } catch (e) { /* ignore */ }
+}
+
+async function autoTitleResolveForData(data, force) {
+  if (!G.autoVideoTitle || !data || !data.url) { return ""; }
+  try {
+    const targetTabId = autoTitleDataTabId(data);
+    const records = String(targetTabId) === String(G.tabId)
+      ? await autoTitleRefreshRecords(!!force)
+      : await autoTitleRefreshRecordsForTab(targetTabId, !!force);
+    const title = autoTitleFindForDataWithRecords(data, records);
+    if (title) { autoTitleApply(data, title); }
+    return title;
+  } catch (e) {
+    return "";
+  }
+}
+
+async function autoTitleResolveBatch(list, force) {
+  if (!G.autoVideoTitle || !Array.isArray(list) || !list.length) { return; }
+  try {
+    const groups = new Map();
+    list.forEach(function (item) {
+      if (!item || !item.url) { return; }
+      const tabId = autoTitleDataTabId(item);
+      const key = String(tabId);
+      if (!groups.has(key)) { groups.set(key, { tabId: tabId, items: [] }); }
+      groups.get(key).items.push(item);
+    });
+    for (const group of groups.values()) {
+      let records;
+      if (String(group.tabId) === String(G.tabId)) {
+        records = await autoTitleRefreshRecords(force !== false);
+      } else {
+        records = await autoTitleRefreshRecordsForTab(group.tabId, force !== false);
+      }
+      group.items.forEach(function (item) {
+        const title = autoTitleFindForDataWithRecords(item, records);
+        if (title) { autoTitleApply(item, title); }
+      });
+    }
+  } catch (e) { /* ignore */ }
+}
+
+async function autoTitleResolveCurrentTab() {
+  if (!G.autoVideoTitle) { return; }
+  try {
+    await autoTitleRefreshRecords(true);
+    allData.get(true).forEach(function (data) {
+      if (!data || data._mergedAway || !data.url) { return; }
+      const title = autoTitleFindForData(data);
+      if (title) { autoTitleApply(data, title); }
+    });
+  } catch (e) { /* ignore */ }
+}
+
+/* ---------- 页面内媒体地址兜底（测试版） ---------- */
+// 有些播放器 preload=none，点击播放前不会发出 m3u8 请求，扩展嗅探不到任何资源；
+// 这里把页面 DOM/内联脚本里已经存在的媒体地址合并进列表，等真正播放时再用抓包信息补全。
+let autoPageMediaMerging = false;
+
+function autoFindPageMediaByUrl(url) {
+  if (!url) { return null; }
+  const key = autoTitleUrlKey(url);
+  let found = null;
+  allData.get(true).forEach(function (item) {
+    if (found || !item || !item.url) { return; }
+    if (autoTitleUrlKey(item.url) === key) { found = item; }
+  });
+  return found;
+}
+
+function autoBuildPageMediaData(candidate, index, pageInfo) {
+  let filename = "";
+  let ext = candidate.ext || "";
+  const pageUrl = (pageInfo && pageInfo.url) || G.tabUrl || "";
+  const pageTitle = (pageInfo && pageInfo.title) || G.tabTitle || "NULL";
+  try {
+    const u = new URL(candidate.url);
+    const pathname = u.pathname.replace(/\/{2,}/g, "/");
+    filename = decodeURIComponent(pathname.split("/").pop() || "");
+    if (!ext) {
+      const mm = filename.toLowerCase().match(/\.([a-z0-9]+)$/);
+      if (mm) { ext = mm[1]; }
+    }
+  } catch (e) { /* ignore */ }
+  filename = filename || ("video" + (ext ? "." + ext : ""));
+  let origin = "";
+  let mediaOrigin = "";
+  try { origin = pageUrl ? new URL(pageUrl).origin : ""; } catch (e) { /* ignore */ }
+  try { mediaOrigin = new URL(candidate.url).origin; } catch (e) { /* ignore */ }
+  // 浏览器默认的 strict-origin-when-cross-origin 策略：跨域只发送来源（带结尾斜杠），
+  // 同源才发送完整页面地址。这里按同样规则生成兜底 Referer，和正式版抓包显示保持一致。
+  let referer = "";
+  if (origin) {
+    referer = (mediaOrigin && mediaOrigin !== origin) ? (origin + "/") : pageUrl;
+  }
+  return {
+    name: filename,
+    url: candidate.url,
+    size: 0,
+    ext: ext,
+    type: ext === "m3u8" ? "application/vnd.apple.mpegurl" : (ext === "mpd" ? "application/dash+xml" : ""),
+    tabId: G.tabId,
+    isRegex: false,
+    requestId: "page-media-" + Date.now().toString(36) + "-" + index,
+    initiator: origin || pageUrl,
+    requestHeaders: { referer: referer, origin: origin },
+    getTime: Date.now(),
+    title: pageTitle,
+    webUrl: pageUrl,
+    favIconUrl: "",
+    _fromPageMedia: true
+  };
+}
+
+function autoGetTabInfo() {
+  return new Promise(function (resolve) {
+    try {
+      if (!G.tabId || G.tabId === -1 || !chrome.tabs || !chrome.tabs.get) {
+        resolve({ url: G.tabUrl || "", title: G.tabTitle || "" });
+        return;
+      }
+      chrome.tabs.get(G.tabId, function (tab) {
+        if (chrome.runtime.lastError || !tab || !tab.url) {
+          resolve({ url: G.tabUrl || "", title: G.tabTitle || "" });
+        } else {
+          resolve({ url: tab.url || "", title: tab.title || "" });
+        }
+      });
+    } catch (e) {
+      resolve({ url: G.tabUrl || "", title: G.tabTitle || "" });
+    }
+  });
+}
+
+function autoSyncVisibleBadge() {
+  try {
+    if (!G.tabId || G.tabId === -1) { return; }
+    var number = document.querySelectorAll("#mediaList .panel").length;
+    chrome.runtime.sendMessage({ Message: "syncBadge", number: number, tabId: G.tabId });
+  } catch (e) { /* ignore */ }
+}
+
+async function autoMergePageMediaCandidates() {
+  if (!G.autoVideoTitle || !G.tabId || autoPageMediaMerging) { return; }
+  autoPageMediaMerging = true;
+  try {
+    const frameIds = await autoTitleWithTimeout(autoTitleGetFrameIds(G.tabId), 800, [0]);
+    const lists = await Promise.all(frameIds.map(function (fid) {
+      return autoTitleWithTimeout(autoTitleRequestFrame(G.tabId, fid, { Message: "autoPageMedia" }), 1000, []);
+    }));
+    let candidates = [];
+    lists.forEach(function (list) {
+      if (Array.isArray(list) && list.length) { candidates = candidates.concat(list); }
+    });
+    if (!candidates.length) { return; }
+    const existingKeys = new Set();
+    allData.get(true).forEach(function (item) {
+      if (item && item.url) { existingKeys.add(autoTitleUrlKey(item.url)); }
+    });
+    const pageInfo = await autoGetTabInfo();
+    let added = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (!c || !c.url || /^blob:/i.test(c.url)) { continue; }
+      const key = autoTitleUrlKey(c.url);
+      if (!key || existingKeys.has(key)) { continue; }
+      existingKeys.add(key);
+      const item = autoBuildPageMediaData(c, added, pageInfo);
+      const $html = AddMedia(item, true);
+      if (added === 0) {
+        $mediaList.append($current);
+      }
+      $current[G.reverse ? "prepend" : "append"]($html);
+      added++;
+    }
+    if (added > 0) {
+      currentCount = typeof window.vdhVisibleCount === "function" ? window.vdhVisibleCount() : currentCount + added;
+      UItoggle();
+      autoTitleResolveCurrentTab();
+      autoSyncVisibleBadge();
+    }
+  } catch (e) {
+    /* ignore */
+  } finally {
+    autoPageMediaMerging = false;
+  }
+}
+
 // 获取当前标签的资源列表 存在requestId返回该资源
 function getData(requestId = false) {
   if (requestId) {
